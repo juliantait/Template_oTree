@@ -471,7 +471,7 @@ holds an empty session, `217` into `217.0`.
 | Wide export (`/ExportWide`) | `session.config.lab_session` | every participant row |
 | `scripts/format_session_data.py`, sensitive and anonymous files | `session.config.lab_session` (same name, value kept verbatim) | every row |
 | `scripts/format_session_data.py`, payment file | not included | |
-| Long data: R helper `scripts/helper/otree.R` in Template_Analysis, and `otree-wide-to-long.R` on the academic site | `lab_session` (character) | every long row, one per participant × app × round |
+| Long data: `scripts/otree-wide-to-long.R` (same logic as `scripts/helper/otree.R` in Template_Analysis) | `lab_session` (character) | every long row, one per participant × app × round |
 | Dashboard **Download data** files | `session.config.lab_session` in SENSITIVE and ANONYMOUS; not in PAYMENTS. The viewed session's value is also in the three file names, made safe (`217 b` becomes `217-b`) | every row |
 
 **Empty if not set.** A server started without `OTREE_LAB_SESSION` gives an empty

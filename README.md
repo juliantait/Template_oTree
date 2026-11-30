@@ -74,6 +74,16 @@ The full walkthrough is in [`.claude/reference/editing_a_study.md`](.claude/refe
 
 `settings.py` stays at the root: it holds the session configs, the recruitment profiles and every switch.
 
+## Working with the data
+
+oTree exports wide data: one row per participant, with every round of every app as its own set of columns. `scripts/otree-wide-to-long.R` reshapes that into long data, one row per participant × app × round, with the participant-level fields (treatment, quiz attempts, age, gender, earnings) repeated on every row.
+
+1. Put the wide session CSVs in one folder, and nothing else (every `.csv` there is read and stacked).
+2. Run `Rscript scripts/otree-wide-to-long.R path/to/folder/ long.csv`. It needs the R packages `readr` and `dplyr`.
+3. The long data is written to `long.csv` (or `otree_long.csv` in the current folder if you leave the name out).
+
+From R, `source("scripts/otree-wide-to-long.R")` and call `load_data("path/to/folder/")` to get a data frame instead. When you add fields to `main/` or change the number of rounds, update the configuration block at the top of the script to match. [`docs/CODEBOOK.md`](docs/CODEBOOK.md) describes every column.
+
 ## Where to read next
 
 - **Running a study**: [`docs/README.md`](docs/README.md). What to change, what to check before launch, how participants get paid.

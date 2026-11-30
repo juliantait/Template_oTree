@@ -182,9 +182,9 @@ about end pages and resume-preference pages a study adds).
   payment, ii) csv with anonymised experiment data, and iii) optionally a draft
   email with the anonymised file attached (recipient configurable via `--email`
   or `$SESSION_DATA_EMAIL`). Rows stay as exported, one per participant; this
-  script does not reshape. The conversion to long data is the R helper
-  `scripts/helper/otree.R` in Template_Analysis, also offered as
-  `otree-wide-to-long.R` on the academic site. `session.config.lab_session` is
+  script does not reshape. The conversion to long data is the R script
+  `scripts/otree-wide-to-long.R` (same logic as `scripts/helper/otree.R` in
+  Template_Analysis). `session.config.lab_session` is
   kept verbatim as text. For the usual case, three files after each session, the
   dashboard's **Download data** button does it without pandas, and both use the one
   column list in `core/data_columns.py`.

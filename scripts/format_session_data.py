@@ -9,8 +9,8 @@ files into the configured output directory:
     <out>/anonymous/Session_<N>.csv   anonymised data (no payment/bank columns)
 
 Rows and shape are the raw export's: one row per participant, nothing reshaped.
-The conversion to long data is the R helper scripts/helper/otree.R in
-Template_Analysis, also offered as otree-wide-to-long.R on the academic site.
+The conversion to long data is the R script scripts/otree-wide-to-long.R
+(same logic as scripts/helper/otree.R in Template_Analysis).
 session.config.lab_session is kept verbatim as text in the sensitive and
 anonymous files (see TEXT_COLUMNS).
 

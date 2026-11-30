@@ -95,8 +95,8 @@ friendlier name, because one concept under two names is what CLAUDE.md warns
 about. This script does not reshape.
 
 **The long data is the R helper's job, and it decides missing columns the other
-way.** `scripts/helper/otree.R` in Template_Analysis and the site's
-`otree-wide-to-long.R` turn the wide export into long data, with the variable as
+way.** `scripts/otree-wide-to-long.R` here and `scripts/helper/otree.R` in
+Template_Analysis turn the wide export into long data, with the variable as
 `lab_session`. There it is always present, `NA` when empty or absent, because long
 output has a fixed set of columns and those files already give `NA` for a missing
 one. Keep the two behaviours apart: they follow what each output is.
