@@ -66,6 +66,15 @@ controls, the quiz, and the results page. Never mix synonyms.
 - ❌ "urn" on page 2, "box" on page 4, "container" in the quiz.
 - ✅ Decide "box" once; grep the participant-facing files to enforce it.
 
+### Define before use
+A term or concept appears in participant text only after the instructions have
+explained it. Earlier pages describe it in plain words instead. Applies to the
+instructions, the round screens, the practice round and the quiz.
+
+- ❌ Welcome page: "In each round you have 2 minutes to work out a rule." ("rule" is
+  defined only on the task page.)
+- ✅ Welcome page: "In each round, you have 2 minutes to complete a task."
+
 ### Concrete over abstract
 Prefer plain-language state descriptions to abstract labels.
 
@@ -129,6 +138,7 @@ example to be rendered from live randomness.
 - [ ] No formulas, no scoring-rule name, no probability notation anywhere participant-facing.
 - [ ] All probabilities phrased as frequencies ("60 in 100").
 - [ ] One consistent term per concept across instructions, controls, and quiz (grep to verify).
+- [ ] Define before use: no term or concept on a page, screen, practice round or quiz before the instructions explain it.
 - [ ] Payment described factually; no "honesty is optimal" language.
 - [ ] No-feedback design (if applicable) stated explicitly.
 - [ ] Welcome page is vague; task introduced on page 2.
