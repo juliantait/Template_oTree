@@ -6,6 +6,31 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## DOT-BI keeps its place while the image loads — 2026-12-02
+
+Julian: "make the DOT-BI appear with a placeholder of the same size ... so it
+doesn't flicker in location when it finally actually loads". Two jumps, both fixed.
+
+- **The image box is reserved from the first paint.** The ~2.5 MB GIF had only
+  `width: 400px; height: auto`, so its box was 2px tall until it loaded and the
+  label, number box and Continue then moved down ~186px (1280px) / ~129px (390px).
+  The `<img>` now carries `width="400" height="336"` (the variants' real size;
+  the browser maps it to `aspect-ratio: auto 400 / 336`) and `.dotbi-image` in
+  base.css repeats the ratio, with a light `--sunken` fill as the neutral
+  placeholder that the opaque GIF paints over. *Rejected:* a fixed `height` (squashes
+  the image at phone width) and a JS-sized placeholder (only works once JS runs).
+  If a fork vendors variants of another size, change the 400/336 in both places.
+- **The challenge is revealed while the page is parsed, not by `dot_bi.js`.** The
+  script loads at the end of the body, so the browser could paint the no-JS
+  fallback first and then swap it for the challenge (measured CLS ~0.10). An
+  inline script at the top of `.dotbi-wrap` now adds `.dotbi-ready` and sets the
+  "JS ran" flag (`bot_dotbi_js` moved to the top of the wrapper for that);
+  `dot_bi.js` repeats both (idempotent) and still does timing and `required`.
+  With JS off neither runs, so the `-6` route is unchanged.
+- Enforced: measured once (`_ai/dotbi_placeholder_measure_2026-12-02.txt`: 0px
+  shift at 1280 and 390, CLS 0 from the DOT-BI); no test pins the geometry.
+  `bot_detection_test.py` §2 still pins the no-JS route.
+
 ## AI-bot & inattentive-participant detection — the two-bucket build — 2026-09-08
 
 Built from `_ai/ai_bot_detection_spec.md` (design settled by Julian 2026-09-07).

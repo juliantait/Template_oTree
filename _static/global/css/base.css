@@ -2278,8 +2278,9 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 /* COMPONENT — DOT-BI visual gate (A2). INTENTION: present the moving challenge
    and, by PROGRESSIVE ENHANCEMENT, show the no-JS fallback instead when the
    page's own script has not run. The default (no JS) state HIDES the challenge
-   and SHOWS the fallback; dot_bi.js adds `.dotbi-ready` to `.dotbi-wrap`, which
-   flips them. Static rules — the JS only toggles the class it keys on. */
+   and SHOWS the fallback; an inline script at the top of `.dotbi-wrap` (and
+   dot_bi.js again) adds `.dotbi-ready`, which flips them before the first
+   paint (before/dot_bi.html). Static rules — the JS only toggles the class. */
 .dotbi-challenge { display: none; }
 .dotbi-nojs { display: block; }
 .dotbi-wrap.dotbi-ready .dotbi-challenge { display: block; }
@@ -2288,10 +2289,24 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
 /* The animation is centred and capped so it fits a laptop and a phone without
    forcing the page to scroll horizontally; the intrinsic frame is 400x336. */
 .dotbi-stage { text-align: center; margin: 16px 0; }
+/* The image's box is RESERVED from the first paint (2026-12-02). The ~2.5 MB
+   GIF arrives late; with only `height: auto` its box was 2px tall until then,
+   so the label, the number box and Continue jumped down by ~186px (1280px) /
+   ~129px (390px) when it loaded. The <img> carries width="400" height="336"
+   (the variants' real size), which the browser turns into `aspect-ratio: auto
+   400 / 336` on the content box; it is repeated here so the reservation never
+   depends on the markup. Same ratio as the loaded image, so the box does not
+   change when the pixels arrive. The light --sunken fill is the neutral
+   placeholder; the opaque GIF paints over it. display:block + auto margins
+   keep it centred without the inline-image baseline gap. */
 .dotbi-image {
+    display: block;
+    margin: 0 auto;
     max-width: 100%;
     width: 400px;
     height: auto;
+    aspect-ratio: auto 400 / 336;
+    background: var(--sunken);
     border: 1px solid var(--color-border);
     border-radius: 8px;
 }

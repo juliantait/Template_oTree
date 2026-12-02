@@ -2,8 +2,11 @@
    dot_bi.py). PROGRESSIVE ENHANCEMENT: the challenge needs JavaScript (to time
    the answer, to record that JS ran, and to enforce the answer field), so the
    page ships with the challenge HIDDEN and a no-JS fallback SHOWN (static CSS in
-   base.css). This script's ONE structural job is to add `.dotbi-ready` to the
-   wrapper, which flips them — reveal the challenge, hide the fallback.
+   base.css). Adding `.dotbi-ready` to the wrapper flips them — reveal the
+   challenge, hide the fallback. Since 2026-12-02 an inline script at the top
+   of the wrapper (before/dot_bi.html) does that, and sets the "JS ran" flag,
+   while the page is parsed, so the fallback is never painted first and then
+   swapped (a jump); this file repeats both (idempotent) as a backstop.
 
    WHY THE "JS RAN" FLAG MATTERS. A participant whose script never ran submits
    #bot_dotbi_js empty; the server reads that as "no JavaScript" and routes them

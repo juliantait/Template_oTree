@@ -511,7 +511,11 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 25 -> 26 on 2026-11-18: comment-only edits in the same four files, repointing
 # them at the topic files the decision log was split into (.claude/decisions/).
 # Bumped and re-stamped as for 19.
-STATIC_VERSION = '26'
+# 26 -> 27 on 2026-12-02: the DOT-BI image box is reserved before the GIF loads
+# (base.css `.dotbi-image` aspect-ratio + placeholder fill) so the page no longer
+# jumps ~130-190px when it arrives; dot_bi.js comment updated for the inline
+# reveal in before/dot_bi.html. See .claude/decisions/screening_and_integrity.md.
+STATIC_VERSION = '27'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
