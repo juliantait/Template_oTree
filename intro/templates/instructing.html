@@ -6,14 +6,25 @@
 
 {% include '_static/global/html/css_bundle.html' %}
 
-<!--------- Each step's title is the <h2> inside its instruction block in
-            instructions_text.html — single source of truth, no fixed page
-            title here. --------->
+{# THE HEADER IS THE SHARED TOP BAR (.card-topbar, base.css; Julian,
+   2026-12-03): the title "Instructions" on the left and "Page N of M" on the
+   right of the same line, the same row as the task page's round top bar. It is
+   the same on every step and on the lab re-read pass (round 2 renders this
+   template too). Each step's own heading is still the <h2> inside its block in
+   instructions_text.html.
+   The counter's box is always there and instructions.js fills it and toggles
+   its `visibility` (hidden on the "Before the quiz" step and without
+   JavaScript), never its display, so the title never moves. #}
 
 <div class="experimental-screen">
     <div class="screen-card">
         <div class="experimental-header">
-            <div class="eyebrow">Please read carefully</div>
+            <div class="card-topbar">
+                <h1 class="card-topbar__title">Instructions</h1>
+                <div class="card-topbar__aside instruction-progress">
+                    <span id="instruction-counter"></span>
+                </div>
+            </div>
         </div>
         <div class="experimental-content">
             <!-- NO <form> here, deliberately: oTree has ALREADY wrapped the
@@ -32,22 +43,12 @@
                     {% include "intro/prequiz_text.html" %}
                 </div>
 
-                <!-- Back · counter · Next, on ONE row (change_requests
-                     item 3). The counter used to be a row of its own above
-                     the pager, which cost ~40px of card height for one line
-                     of quiet chrome. It sits BETWEEN the buttons, which is
-                     also where it reads best: the pager becomes one control
-                     that says where you are and where you can go.
-                     instructions.js still writes #instruction-counter and
-                     toggles .instruction-progress's visibility (never its
-                     display — the space stays reserved, stability rule). -->
+                <!-- Back · Next. The "Page N of M" counter that sat between
+                     them moved to the header's top bar (2026-12-03). -->
                 <div class="instruction-controls">
                     <button type="button" id="prevBtn" class="next-button ghost">
                         Back
                     </button>
-                    <div class="instruction-progress">
-                        <span id="instruction-counter"></span>
-                    </div>
                     <button type="button" id="nextBtn" class="next-button">
                         Next
                     </button>

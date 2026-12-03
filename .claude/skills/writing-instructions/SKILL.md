@@ -27,9 +27,12 @@ sentence survives only because it "might help someone", delete it.
 ## Where things live (this template)
 
 - `intro/instructions_text.html` — the **only** file to edit for instruction content.
-  Each `<div class="instruction-block">` is one page. The `<h2>` inside the block **is**
-  the page title (single source of truth — there is no separate page-title element, do
-  not add one in `intro/templates/instructing.html`).
+  Each `<div class="instruction-block">` is one page. The `<h2>` inside the block is
+  that page's heading. The page header itself is fixed in `intro/templates/instructing.html`:
+  the title "Instructions" on the left and "Page N of M" on the right of one line (the
+  shared `.card-topbar`, the same row as the task page's round top bar). Don't title a
+  block "Instructions" (the header already says it), and don't add another title or
+  counter to the page.
 - Template variables (`{{ var }}`) and treatment conditionals (`{% if treatment == ... %}`)
   work in this file and in the preview generator. See the comment header of
   `instructions_text.html` for the markup conventions. Beware: oTree parses template tags
@@ -120,15 +123,17 @@ example to be rendered from live randomness.
 
 - **Paginate; one idea per page.** One `instruction-block` = one concept. If a page
   needs a scrollbar on a phone, split it.
-- **Single-source header**: the `<h2>` inside each block is that page's title. Don't
-  duplicate it in a fixed header element.
+- **One header, one heading per page**: the fixed header says "Instructions" and the
+  page count; the `<h2>` inside each block names that page's idea. Don't repeat either.
 - **Vague welcome.** The first page says only: what kind of study, roughly how long,
   that payment includes a bonus. **Do not front-load the task** — introduce the task on
-  the next page. (See the shipped Stag Hunt example's "Welcome" block for the shape.)
+  the next page. (See the shipped Stag Hunt example's first block, "The study", for the shape.)
 - **Let them try the real controls.** Before the task starts, give a page where the
   participant interacts with the **actual widget components** used in `main/` (the real
   slider, allocation control, etc. — include the same partial/JS, not a screenshot).
-  A control someone has moved once needs no paragraph explaining it.
+  A control someone has moved once needs no paragraph explaining it. Say under the demo:
+  "This is an example and it does not impact your final outcome." (Julian, 2026-12-03;
+  not "Nothing is saved").
 - **Keep the whole thing short**: a few screens, short paragraphs (2–3 sentences),
   lists over prose where the content is genuinely list-shaped.
 

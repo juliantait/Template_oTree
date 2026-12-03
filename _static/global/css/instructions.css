@@ -49,13 +49,14 @@
 
    THREE CONSUMERS NOW SHARE THIS ONE VALUE and cannot drift: the slide text and
    the pager (the single rule below), and the header strip, whose max-width is
-   `band + 4 gutters` so the EYEBROW lands exactly on the slide text's edge.
+   `band + 4 gutters` so the TOP BAR lands exactly on the slide text's edges.
    Changing the type scale moves all three together. Both alignments are pinned
-   by measured render checks (the eyebrow leg and leg W), so a future change
+   by measured render checks (the header leg P and leg W), so a future change
    that breaks either fails there rather than drifting quietly. */
 .screen-card:has(.instructions) { --instructions-band: var(--read-measure); }
-/* The header strip takes the same band as the slide body, so the eyebrow lines
-   up with the text it introduces.
+/* The header strip takes the same band as the slide body, so the top bar's
+   title ("Instructions") lines up with the text's left edge and its "Page N of
+   M" with the text's right edge (it held an eyebrow until 2026-12-03).
    RE-DERIVED 2026-08-11 for the full-width scroller (item 6). The text band is
    now centred inside a wrapper that spans the whole card, with TWO nested
    scroll gutters between the card's padding edge and the wrapper's content box
@@ -68,7 +69,8 @@
        centred band's edge.
    The two regimes cross over at the same width (card inner = band + 4 gutters),
    which is why one pair of values holds at every viewport. Measured by
-   scripts/tests/render_check.py's eyebrow check, which fails loudly at >2px. */
+   scripts/tests/render_check.py's header check (leg P), which fails loudly at
+   >2px. */
 .screen-card:has(.instructions) .experimental-header {
     width: 100%;
     max-width: calc(var(--instructions-band, 720px) + 4 * var(--scroll-gutter));
@@ -116,7 +118,7 @@
    defined ONCE and shared by everything that must line up with it.
    =============================================================================
    `.instruction-block` is the slide's box; `.instruction-controls` is the
-   Back/counter/Next pager beneath it. THEY ARE IN ONE SELECTOR LIST ON PURPOSE
+   Back/Next pager beneath it. THEY ARE IN ONE SELECTOR LIST ON PURPOSE
    (Julian, 2026-08-13, round-2 items 12 + 16): Back and Next used to sit on the
    edges of the CARD while the text sat in this column, so the pager floated
    well outside the text it pages through. They now take the column's edges from
@@ -266,26 +268,18 @@
     color: var(--accent);
 }
 
-/* The step counter: quiet chrome, not body copy. It sits BETWEEN the two pager
-   buttons (change_requests item 3) instead of on a row of its own above them,
-   which saved ~40px of card height and makes the pager read as one control.
-   It is a flex item of .instruction-controls now, so it no longer needs the
-   full-width/own-row treatment it used to have.
-   instructions.js hides it with `visibility` (never `display`) on the prequiz
-   step, so its box — and therefore the position of both buttons — never
-   moves (stability rule). */
-.instruction-progress {
-    flex: 0 1 auto;
-    font-size: .82em;
-    color: var(--ink-mute);
-    text-align: center;
-    padding-inline: 8px;
-    white-space: nowrap;
-}
+/* The step counter ("Page N of M") is the right-hand side of the header's top
+   bar since 2026-12-03 (Julian: top right of the card, on the title's line, like
+   the round top bar). Its look is the shared .card-topbar__aside (base.css);
+   .instruction-progress only names it for instructions.js and the checks. It
+   sat between Back and Next before (change_requests item 3).
+   instructions.js hides the text with `visibility` (never `display`) on the
+   prequiz step, so nothing in the row moves (stability rule). */
+.instruction-progress { text-align: right; }
 
-/* Back far left, counter in the middle, Next far right — the pager reads as
-   movement through the sequence rather than as a pair of equal choices.
-   Pinned.
+/* Back far left, Next far right — the pager reads as movement through the
+   sequence rather than as a pair of equal choices. Pinned. (The counter that
+   sat between them is in the header now.)
 
    IT SPANS THE READING MEASURE, NOT THE CARD (Julian, 2026-08-13,
    change_requests_round2 item 12). `justify-content: space-between` puts the
@@ -300,8 +294,7 @@
    max-width to this rule: two places deciding one width is exactly what that
    note exists to prevent, and is the bug this replaced.
 
-   The counter sits between them as the flex row's middle item, so it stays
-   centred in the narrower span with nothing extra. All of it is asserted from
+   All of it is asserted from
    rendered geometry at three viewports by scripts/tests/render_check.py leg W, never
    from this stylesheet.
    The phone breakpoint below is unaffected: at <=520px both this and the text
@@ -333,15 +326,14 @@
 .instructions > .debug-tools { flex: 0 0 auto; }
 
 @media (max-width: 520px) {
-    /* The two buttons share what the counter between them does not need. */
+    /* The two buttons share the row. */
     .instruction-controls .next-button { flex: 1 1 0; padding-inline: .8em; }
     .instruction-controls { gap: 8px; }
-    .instruction-progress { padding-inline: 2px; font-size: .78em; }
 
     /* The slide body is already plain flow at every width now (Mode 1 — see the
        .instruction-wrapper rule above), so there is no phone-specific inner
        scroller to switch off any more. The header strip still drops its reading
-       band on a phone so the eyebrow lines up with the full-width copy. */
+       band on a phone so the top bar lines up with the full-width copy. */
     .screen-card:has(.instructions) .experimental-header {
         max-width: 100%;
         padding-inline: 0;

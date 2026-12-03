@@ -1233,11 +1233,16 @@ def check_eyebrow_alignment(server, browser):
     the margin. On a banded page it must share the band's left edge.
     """
     section('P. The eyebrow sits flush with the band it introduces')
-    for key, config, stop, band_sel in (
-            ('consent_prolific', 'prolific', 'welcome', '.section-text'),
-            ('prolific_id', 'prolific', 'ConfirmProlificID', '.stacked-form'),
-            ('screened_out', 'prolific', 'welcome', '.section-text'),
-            ('instructions', 'lab', 'instructing', '.instruction-block')):
+    # The INSTRUCTIONS page has no eyebrow since 2026-12-03: its header is the
+    # shared top bar ("Instructions" left, "Page N of M" right). The same leg
+    # holds its title to the band's LEFT edge, and below, its counter to the
+    # band's RIGHT edge.
+    for key, config, stop, band_sel, head_sel in (
+            ('consent_prolific', 'prolific', 'welcome', '.section-text', '.eyebrow'),
+            ('prolific_id', 'prolific', 'ConfirmProlificID', '.stacked-form', '.eyebrow'),
+            ('screened_out', 'prolific', 'welcome', '.section-text', '.eyebrow'),
+            ('instructions', 'lab', 'instructing', '.instruction-block',
+             '.card-topbar__title')):
         modified = ({'prolific_allowed_devices': ['computer']}
                     if key == 'screened_out' else None)
         ua = PHONE_UA if key == 'screened_out' else None
@@ -1250,18 +1255,26 @@ def check_eyebrow_alignment(server, browser):
             page.goto(f'{server.base}/InitializeParticipant/{code}',
                       wait_until='load')
             page.wait_for_timeout(150)
-            m = page.evaluate("""(sel) => {
-                const eb = document.querySelector('.eyebrow');
+            m = page.evaluate("""([sel, headSel]) => {
+                const eb = document.querySelector(headSel);
                 const band = document.querySelector(sel);
                 const card = document.querySelector('.screen-card');
                 if (!eb || !band) return null;
                 const e = eb.getBoundingClientRect();
                 const b = band.getBoundingClientRect();
                 const cs = getComputedStyle(card);
+                const aside = document.querySelector('.card-topbar__aside');
+                const ar = aside ? aside.getBoundingClientRect() : null;
                 return {eyebrowX: Math.round(e.left), bandX: Math.round(b.left),
+                        bandRight: Math.round(b.right),
+                        asideRight: ar ? Math.round(ar.right) : null,
+                        eyebrowTop: Math.round(e.top),
+                        asideTop: ar ? Math.round(ar.top) : null,
+                        asideBottom: ar ? Math.round(ar.bottom) : null,
+                        eyebrowBottom: Math.round(e.bottom),
                         cardEdge: Math.round(card.getBoundingClientRect().left +
                                              parseFloat(cs.paddingLeft))};
-            }""", band_sel)
+            }""", [band_sel, head_sel])
             label = f'{key} @ {vp_name}'
             if not check(m is not None, f'{label}: eyebrow and band both render'):
                 context.close()
@@ -1270,6 +1283,38 @@ def check_eyebrow_alignment(server, browser):
                   f'{label}: eyebrow starts at x={m["eyebrowX"]}, the band it '
                   f'introduces at x={m["bandX"]} (card padding edge '
                   f'{m["cardEdge"]})')
+            if key == 'instructions':
+                check(m['asideRight'] is not None
+                      and abs(m['asideRight'] - m['bandRight']) <= 2,
+                      f'{label}: "Page N of M" ends at the band\'s right edge '
+                      f'({m["asideRight"]} vs {m["bandRight"]})')
+                check(m['asideTop'] is not None
+                      and m['asideTop'] < m['eyebrowBottom']
+                      and m['asideBottom'] > m['eyebrowTop'],
+                      f'{label}: "Page N of M" is on the title\'s line '
+                      f'(title {m["eyebrowTop"]}-{m["eyebrowBottom"]}, counter '
+                      f'{m["asideTop"]}-{m["asideBottom"]})')
+                # NO JUMP: the header keeps its box when the step changes
+                # (the counter's text changes, the title must not move).
+                hdr = """() => { const r = document.querySelector('.card-topbar')
+                    .getBoundingClientRect(); const t = document.querySelector(
+                    '.card-topbar__title').getBoundingClientRect();
+                    const c = document.querySelector('#instruction-counter');
+                    return {h: Math.round(r.height), tx: Math.round(t.left),
+                            ty: Math.round(t.top), text: c.textContent}; }"""
+                h1 = page.evaluate(hdr)
+                page.click('#nextBtn')
+                page.wait_for_timeout(400)
+                page.evaluate('window.scrollTo(0, 0)')
+                page.wait_for_timeout(100)
+                h2 = page.evaluate(hdr)
+                check(h1['text'].startswith('Page 1 of ')
+                      and h2['text'].startswith('Page 2 of '),
+                      f'{label}: the counter reads {h1["text"]!r} then '
+                      f'{h2["text"]!r}')
+                check((h1['h'], h1['tx'], h1['ty']) == (h2['h'], h2['tx'], h2['ty']),
+                      f'{label}: the header does not move between steps '
+                      f'({h1} vs {h2})')
             geometry.setdefault('eyebrow', {})[label] = m
             context.close()
 
@@ -1875,10 +1920,9 @@ def check_pager_aligns_with_text(server, browser):
     mode of a layout change is that nothing errors. The comparison is
     button-edge against paragraph-edge, at all three viewports.
 
-    The counter between them must stay centred in that narrower span — it is the
-    flex row's middle item, so the assertion is that its centre matches the
-    row's centre, which is what "still centred" has to mean once the row is no
-    longer the width of the card.
+    The "Page N of M" counter that sat between them moved to the header's top
+    bar on 2026-12-03 (leg P measures it there); this leg asserts it is no
+    longer in the pager row.
     """
     section('W. The instructions pager lines up with the text (item 12)')
     session = create_session('lab', num_participants=2)
@@ -1892,7 +1936,9 @@ def check_pager_aligns_with_text(server, browser):
             const row = document.querySelector('.instruction-controls');
             const back = document.querySelector('#prevBtn');
             const next = document.querySelector('#nextBtn');
-            const counter = document.querySelector('.instruction-progress');
+            // The counter left the pager for the header top bar (2026-12-03);
+            // leg P measures it there. Here: it must NOT be in the pager row.
+            const counter = document.querySelector('.instruction-controls .instruction-progress');
             // The visible slide's own running BODY copy — the column the pager
             // belongs to.
             // TWO PARAGRAPHS MUST BE EXCLUDED, and picking the first <p> blind
@@ -1938,10 +1984,9 @@ def check_pager_aligns_with_text(server, browser):
         check(abs(m['nextRight'] - m['textRight']) <= 2,
               f'{vp_name}: Next\'s RIGHT edge is the text\'s right edge '
               f'({m["nextRight"]} vs {m["textRight"]})')
-        if m['counterCentre'] is not None:
-            check(abs(m['counterCentre'] - m['rowCentre']) <= 3,
-                  f'{vp_name}: the counter stays centred within that narrower '
-                  f'span ({m["counterCentre"]} vs centre {m["rowCentre"]})')
+        check(m['counterCentre'] is None,
+              f'{vp_name}: the pager row holds only Back and Next (the counter '
+              f'is in the header top bar)')
         # ONE RULE, NOT TWO AGREEING (item 16). The edges lining up could also
         # happen with two rules that currently produce the same number and drift
         # on the next type-scale change — precisely the failure this was rebuilt
@@ -4288,7 +4333,7 @@ def check_features(server, browser, facts):
                 s => ({text: s.innerText.trim(),
                        weight: getComputedStyle(s).fontWeight}))""")
         texts = [b['text'] for b in bold]
-        check(any('Repeated inactivity will end your participation' in t
+        check(any('Repeated inactivity will end my participation' in t
                   for t in texts),
               f'{vp}: the inactivity consequence is BOLD on the page '
               f'({texts})')

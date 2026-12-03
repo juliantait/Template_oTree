@@ -6,6 +6,45 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The instructions header is the shared top bar: "Instructions" left, "Page N of M" right, 2026-12-03
+
+**What it is.** `intro/templates/instructing.html`'s header is a `.card-topbar` (base.css):
+the title "Instructions" (an `<h1>`) on the left and the step counter
+(`.card-topbar__aside.instruction-progress #instruction-counter`) on the right of the
+same line, with the hairline under it. The same on every step and on the lab re-read
+pass (round 2 renders the same template). The counter used to sit between Back and
+Next; the pager is now Back and Next only. The "Please read carefully" eyebrow is gone,
+and the first block's `<h2>` is "The study" (the header already says "Instructions").
+
+**Why.** Julian, 2026-12-03, the same change as in the Experts app: the page says what
+it is and where you are in one line, like the task page's round top bar (ef0f17b).
+That bar is now the same class (`card-topbar round-topbar`), so the two rows cannot
+drift apart; the round bar adds only its timer.
+
+**No jump.** instructions.js changes only the counter's text and `visibility` (hidden on
+the "Before the quiz" step and empty without JavaScript); the title sets the row
+height, so the header never moves. **Enforced:** `scripts/tests/render_check.py` leg P
+(title on the band's left edge, counter on its right edge and on the title's line, the
+header unmoved after Next, at 1280, 1512 and 375 px) and leg W (the counter is not in
+the pager row). `STATIC_VERSION` 30 -> 31.
+
+## The tab-monitor agreement lists its statements once, in the grey box, 2026-12-03
+
+**What it is.** `before/tab_monitor_agree.html`: one request paragraph ("Please close
+other tabs, turn off notifications, and pay full attention to the experiment. Confirm
+that you understand and agree with the following statements before continuing."), then
+the statements in a `.panel.panel--hug` as a `.statement-list`, and "I agree — begin".
+The consequence ("Repeated inactivity will end my participation.") keeps the page's only
+bold, inside the box.
+
+**Why.** Julian, 2026-12-03, the same restructure as the Experts agreement page: the
+statements are said once, where they are agreed to, with no bold block repeating them.
+In Experts the page also carries a comprehension-check note; the rule there is that it
+is its own paragraph starting "Please note: ". The template's page has no such note
+(the Prolific quiz-attempts sentence lives on the consent page) and no tick boxes (the
+button is the confirmation), so neither was added. **Enforced:** render_check leg L2
+(the bold consequence is on the page).
+
 ## Scrolling never changes a number field, 2026-12-03
 
 **What it is.** `global.js` listens for `wheel` (document, capture, passive). When the

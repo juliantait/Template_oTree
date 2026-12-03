@@ -1,13 +1,18 @@
 <!-- INSTRUCTIONS — one representative step.
      Mirrors intro/templates/instructing.html with a single
      .instruction-block from intro/instructions_text.html (the payoff-matrix
-     step), so the pager, the eyebrow and the reading band are the real ones.
+     step), so the pager, the header top bar and the reading band are the real ones.
      The step counter is written by instructions.js at runtime; here it is
      filled in statically. -->
 <div class="experimental-screen">
     <div class="screen-card">
         <div class="experimental-header">
-            <div class="eyebrow">Please read carefully</div>
+            <div class="card-topbar">
+                <h1 class="card-topbar__title">Instructions</h1>
+                <div class="card-topbar__aside instruction-progress">
+                    <span id="instruction-counter">Page 4 of 5</span>
+                </div>
+            </div>
         </div>
         <div class="experimental-content">
             <div class="instructions">
@@ -65,9 +70,6 @@
                     <button type="button" id="prevBtn" class="next-button ghost">
                         Back
                     </button>
-                    <div class="instruction-progress">
-                        <span id="instruction-counter">Page 4 of 6</span>
-                    </div>
                     <button type="button" id="nextBtn" class="next-button">
                         Next
                     </button>

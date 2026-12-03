@@ -210,7 +210,7 @@ def main_test():
     # The task page states the round in the ROUND TOP BAR since 2026-12-03
     # (round_topbar.html, with the server-side clock); the payoff page keeps the
     # progress strip. Both read task_template_vars' numbers.
-    check('class="round-topbar"' in html and 'Round 1 of ' in html,
+    check('round-topbar"' in html and 'Round 1 of ' in html,
           'the round top bar rendered with the round of the total (task_template_vars '
           'delivered its numbers)')
     from otree.database import DBSession

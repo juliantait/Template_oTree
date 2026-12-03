@@ -77,6 +77,24 @@
                 Hug panel — shrinks to fit, and centres.
             </div>
 
+            <!-- STATEMENT LIST in a hug panel: the statements a participant
+                 agrees to, listed once (the tab-monitor agreement page). -->
+            <div class="panel panel--hug">
+                <ul class="statement-list">
+                    <li>I will keep this study tab in focus until the task is complete.</li>
+                    <li>Repeated inactivity will end my participation.</li>
+                </ul>
+            </div>
+
+            <!-- CARD TOP BAR: a title left, a quiet indicator right, on one line
+                 with a hairline under it. The instructions page's header
+                 ("Instructions" / "Page N of M") and, with a timer on the
+                 right, the task page's round top bar (round_topbar.html). -->
+            <div class="card-topbar">
+                <h1 class="card-topbar__title">Instructions</h1>
+                <div class="card-topbar__aside">Page 2 of 5</div>
+            </div>
+
             <!-- MC-OPTION: the shared choice card. Hand-authored form here; an
                  oTree {{ formfield }} with widgets.RadioSelect produces
                  .form-check markup that is aliased to these same rules, so both

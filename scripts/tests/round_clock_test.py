@@ -223,7 +223,7 @@ def main_test():
     st = state(codes[0])
     check(st.get('serves') == 1 and st.get('served') and st.get('start') is None,
           f'the serve is counted and NO start is stamped by serving ({st})')
-    check('class="round-topbar"' in html and 'Round 1 of 3' in html, 'the top bar names the round')
+    check('round-topbar"' in html and 'Round 1 of 3' in html, 'the top bar names the round')
     check('id="round-timer-clock">2:00<' in html, 'the countdown is server-rendered at the full 2:00')
     check('Time left' in html, 'the timer is labelled "Time left"')
     check('page_clock.js' in html and 'id="round_clock_timed_out"' in html,

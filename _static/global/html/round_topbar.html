@@ -15,9 +15,11 @@
 
    EXCEPTION (the styling rule's marker): the fill width is an inline style
    because it is a server-computed dynamic value, as in task_progress_strip.html.
-   No time-out warning line here, on purpose (Julian, 2026-12-03). #}
-<div class="round-topbar">
-    <span class="round-topbar__round">Round {{ round_count }} of {{ rounds_total }}</span>
+   No time-out warning line here, on purpose (Julian, 2026-12-03).
+   The row itself is the shared .card-topbar, also the instructions page's
+   header ("Instructions" left, "Page N of M" right). #}
+<div class="card-topbar round-topbar">
+    <span class="card-topbar__title round-topbar__round">Round {{ round_count }} of {{ rounds_total }}</span>
     {% if clock_on %}
     <div class="round-timer" id="round-timer" role="timer" aria-live="off">
         <span class="round-timer__label">Time left</span>

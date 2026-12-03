@@ -1052,6 +1052,7 @@ def wrap_card(
     extra_class: str = "",
     extra_attrs: str = "",
     header_text: str = "",
+    page_label: str | None = None,
 ) -> str:
     controls = ""
     if show_controls:
@@ -1061,10 +1062,19 @@ def wrap_card(
             '<button type="button" class="next-button preview-nav-next">Next</button>'
             "</div>"
         )
-    # header=None mirrors the live instructing.html: no fixed page title —
-    # each instruction block's own <h2> is the step title.
+    # page_label mirrors the live instructing.html: the shared top bar, the
+    # title "Instructions" left and "Page N of M" right; each instruction
+    # block's own <h2> is the step heading below it.
     header_html = ""
-    if header is not None:
+    if page_label is not None:
+        header_html = (
+            '<div class="experimental-header"><div class="card-topbar">'
+            '<h1 class="card-topbar__title">Instructions</h1>'
+            '<div class="card-topbar__aside instruction-progress">'
+            f'<span>{html_module.escape(page_label)}</span></div>'
+            '</div></div>'
+        )
+    elif header is not None:
         header_html = (
             '<div class="experimental-header">'
             f'<h2 class="header-title">{html_module.escape(header)}</h2>'
@@ -1553,12 +1563,14 @@ def build_long_html(
     css: str,
 ) -> str:
     transformed = []
-    for b in blocks:
+    total = len(blocks)
+    for i, b in enumerate(blocks, start=1):
         inner = transform_for_client(b["inner"], state.get("flags"))
         cls = b.get("classes", "instruction-block")
         block_html = f'<div class="{cls}">{inner}</div>'
         transformed.append(
-            wrap_card(block_html, header=None, show_controls=True)
+            wrap_card(block_html, header=None, show_controls=True,
+                      page_label=f"Page {i} of {total}")
         )
 
     transformed.append(

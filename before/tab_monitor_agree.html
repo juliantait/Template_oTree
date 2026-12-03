@@ -17,21 +17,33 @@
             <div class="eyebrow">Before you begin</div>
             <h2 class="header-title">Keep this tab in focus</h2>
         </div>
+        {# THE AGREEMENT SHAPE (Julian, 2026-12-03, the same change as the
+           Experts agreement page): one request sentence, then the statements
+           the participant agrees to, ONCE, in the grey box; no bold lead-in or
+           second copy of them elsewhere on the page. The "I agree" button is
+           the confirmation (the template has no tick boxes here). A study that
+           adds a comprehension-check note to this page puts it in its own
+           paragraph BEFORE the request, starting "Please note: ". #}
         <div class="experimental-content">
-            <div class="section-text">
-                The next part measures your own judgement. Please keep this study
-                tab active and in focus for the whole task. Do <strong>not</strong>
-                switch to other tabs, windows, or apps (including AI assistants).
-            </div>
-            <div class="section-text">
-                If the study tab becomes inactive, you will see a warning.
-                {# The one load-bearing phrase on this page: it is the
-                   consequence the participant is agreeing to, so it carries the
-                   page's only bold (writing_instructions.md's rule that bold is
-                   reserved for phrases that change what someone does). #}
-                <strong>Repeated inactivity will end your participation.</strong>
-                By continuing you agree to keep the study tab in focus until the
-                task is complete.
+            <p class="section-text">
+                The next part measures your own judgement. Please close other
+                tabs, turn off notifications, and pay full attention to the
+                experiment. Confirm that you understand and agree with the
+                following statements before continuing.
+            </p>
+            <div class="panel panel--hug">
+                <ul class="statement-list">
+                    <li>I will keep this study tab active and in focus until the
+                        task is complete, and will not switch to other tabs,
+                        windows or apps (including AI assistants).</li>
+                    {# The one load-bearing phrase on this page: it is the
+                       consequence the participant is agreeing to, so it carries
+                       the page's only bold (writing_instructions.md's rule that
+                       bold is reserved for phrases that change what someone
+                       does). #}
+                    <li>If the study tab becomes inactive, I will see a warning.
+                        <strong>Repeated inactivity will end my participation.</strong></li>
+                </ul>
             </div>
         </div>
 

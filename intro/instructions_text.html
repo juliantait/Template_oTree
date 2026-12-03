@@ -8,8 +8,10 @@
     Instructions for editing:
     - To add more instructional pages for participants, create a new <div> block at the bottom of this file using the existing format.
     - Each instruction should be placed inside a <div class="instruction-block">, with a header (e.g., <h2>Block 6</h2>) and a <p> tag for the content.
-    - The <h2> inside each block IS the page title for that step (there is no
-      separate fixed title on the instructions page), so every block needs one.
+    - The <h2> inside each block is that step's heading, so every block needs one.
+      The page header above it always says "Instructions" with "Page N of M" on
+      the right (intro/templates/instructing.html), so no block is titled
+      "Instructions".
     - Do not change or remove the existing blocks unless specifically instructed.
     - Ensure any additional content is clear and concise so participants can follow along easily.
     - Save your changes before previewing to ensure all new blocks appear as intended.
@@ -50,12 +52,14 @@
             this file is included (the quiz's re-read dialog). --------->
 
 <div class="instruction-block">
-    {# TITLE: "Instructions", NOT "Welcome" (Julian, 2026-08-11,
+    {# TITLE: "The study", NOT "Welcome" (Julian, 2026-08-11,
        change_requests item 2). The welcome happened on the consent page; this
        page is the instructions, and its body must not greet the participant a
        second time. Keep any replacement first block to the same rule: it opens
-       with what the study IS, not with a greeting. #}
-    <h2>Instructions</h2>
+       with what the study IS, not with a greeting. It was "Instructions" until
+       2026-12-03, when the page header took that word (the top bar, with
+       "Page N of M"); saying it twice on one screen is noise. #}
+    <h2>The study</h2>
     <p class="template-note">
         Template note: this oTree starter ships with a worked Stag Hunt
         example to demonstrate variable substitution and treatment-conditional

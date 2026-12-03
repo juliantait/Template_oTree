@@ -521,7 +521,11 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 29 -> 30 on 2026-12-03: the server-side round clock (page_clock.js, the round
 # top bar and the reload note in base.css). See
 # .claude/decisions/task_and_treatments.md.
-STATIC_VERSION = '30'
+# 30 -> 31 on 2026-12-03: the instructions header is the shared top bar
+# (.card-topbar: "Instructions" left, "Page N of M" right) and the tab-monitor
+# agreement's statement list (base.css, instructions.css). See
+# .claude/decisions/styling_and_ui.md.
+STATIC_VERSION = '31'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
