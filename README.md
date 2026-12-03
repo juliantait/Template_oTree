@@ -30,6 +30,7 @@ from breaking quietly. You put your game in `main/` and run it.
 - **Lab or Prolific from one switch** in `settings.py`, plus a debug mode and a pilot feedback form that are independent of it.
 - **Prolific built in**: ID capture, a device check, and five endings that each send people back with their own completion code.
 - **A live experimenter dashboard** at `/experimenter_dashboard`, with a Download data button for plain CSV files.
+- **Timed rounds with a server-side clock**: each round of the task has a time limit (`round_time_limit_s` in `settings.py`, 120 s; 0 turns it off). The clock starts once the page is on screen, keeps running if the page is reloaded or reopened, and a round whose time ran out is stored as a time-out.
 - **Payment done once**: one payment rule in `outro/payment_rule.py` and a Results receipt for participants.
 - **Checks before you launch**: a config check, an upgrade check against a copy of the live database, and a test suite that drives real pages.
 - **Docker image** that will not wipe your data on restart.

@@ -9,6 +9,84 @@ in [`screening_and_integrity.md`](screening_and_integrity.md).
 
 ---
 
+## The server-side round clock: every game round is timed by default, the server holds the clock — 2026-12-03
+
+Ported from the Experts study's round clock (Julian, 2026-12-03: "a game round
+there is timed with a maximum by default and the warning that you already
+opened this round built in, and make the warning disappear after 5 seconds").
+Generic: `core/page_clock.TimedPage`, a page base; `main.GameStart` uses it.
+
+- **Timed by default.** `round_time_limit_s` (120) in `SESSION_CONFIG_DEFAULTS`,
+  read through `common.cfg`; **0 = untimed** (no countdown, no script, no hidden
+  field, nothing stored). A page with another limit sets its own
+  `time_limit_key`.
+- **The clock starts only once the page is on screen** (`page_clock.js`
+  `whenShown`: window load, fonts ready, the card laid out, the tab visible, two
+  painted frames). Then the browser sends `{type: 'page_clock', ev: 'start'}`
+  over the live socket and the server stamps it on arrival, once (first wins).
+  Serving stamps nothing. Until then the bar shows the full time.
+- **A reload continues the clock.** Each GET is counted (`TimedPage.get`, GET
+  only, so a form-error re-render is not a reload). The server hands the time
+  used to the page (js_vars) and renders the time left into the top bar, and a
+  fixed note says "You already opened this round. The clock kept running."
+  (+ " The time ran out while the page was closed."). It closes itself after
+  `round_clock_note_s` (5 s; 0 = only OK) and has an OK button.
+- **Blocking the start message cannot buy time**: a reload with no start takes
+  the FIRST serve as the start (`src` served), on the second serve only.
+- **Server enforcement.** A serve after start + limit closes the round as a
+  time-out on the server; the page locks the answer, shows the note and submits
+  itself when the note closes. At submit (`page_clock.finish`), a round the
+  server closed, or a submit more than `GRACE_S` (5 s) after the limit, is a
+  time-out with `server_timeout` 1 and **the slider is stored empty (pays 0)**,
+  since anything posted came after the time. An on-page time-out (0:00, the page
+  submits itself with `round_clock_timed_out=1`) keeps the value placed in time;
+  that flag is believed only near the limit.
+- **Stale tabs.** oTree routes live messages by page class name, so round 1's
+  GameStart tab reaches round 2's row; messages carry `page_index` and one from
+  another index is ignored (logged).
+- **Wiring.** `TimedPage.__init_subclass__` WRAPS live_method and js_vars: the
+  clock's message type is answered there, every other message DELEGATED to the
+  inherited monitor handler, and the monitor's js_vars SPREAD under the clock's
+  (the four-pieces rule, core/participant_tab_monitor.py).
+- **Look.** The round top bar (`_static/global/html/round_topbar.html`, base.css
+  "round top bar"): round left, "Time left", a slim bar and m:ss right, amber in
+  the last 10 s, the Experts look (Julian: "a very elegant look"). It replaces
+  the progress strip on the task page so the round is said once; the payoff
+  page keeps the strip. No "what happens if time runs out" line on the round,
+  on purpose (Julian).
+- **Data.** Three new `main.Player` columns, `round_clock_json`,
+  `round_clock_reloads`, `round_clock_timed_out` (new columns, not the spares:
+  the template has no live data to protect). CODEBOOK, "The server-side round
+  clock".
+- **Left out:** Experts' draft restore (re-applying unsubmitted picks after a
+  reload). It is task-specific (each task has its own unsubmitted state); for
+  the shipped slider a reload simply starts the slider blank again.
+
+**Rejected:** oTree's built-in `timeout_seconds`. It also survives a reload, but
+it starts when the page is SERVED, so a slow load or a background tab eats the
+participant's time unseen, it has no "you already opened this" note, and its
+auto-submit posts default values for every field. **Rejected:** the clock in
+the browser only (the Experts original): a reload restarted it.
+
+**Known gaps.** No JavaScript, or a blocked start message and no reload: the
+round is untimed for that person (nothing ever started). A frozen session
+created before the keys becomes timed at the shipped 120 s after a deploy.
+
+**Enforced:** `scripts/tests/round_clock_test.py` (in-process HTTP + the live
+socket: no start at serve, first wins, reload continues and counts, server
+time-out on reopen stores empty, the first-serve fallback, late submit closed,
+on-page time-out keeps the value, early claim not believed, stale tab ignored,
+monitor still delegated, untimed and frozen configs, no-JS submit);
+`scripts/tests/round_clock_browser_test.py` (real prodserver + Chromium: no
+start while base.css is held or the tab hidden, the note on a reload, fixed, no
+card movement, gone after 5 s, OK; time ran out while closed: note, self-submit,
+time-out stored; on-page time-out amber then self-submit; top bar at 1280 and
+390, no horizontal scroll, the timer does not move); `task_page_test.py` (the
+wrapped bindings delegate to the shared monitor implementations);
+`render_check.py` U (the top bar on the task page, the strip on payoff).
+
+---
+
 ## The placeholder task is now a single-slider payoff elicitation, and the slider is a reusable component — 2026-08-18
 
 Replaced the placeholder payoff-matrix stub (`main.GameStart` drew

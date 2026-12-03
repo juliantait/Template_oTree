@@ -60,6 +60,16 @@ study breaks silently. What you inherit:
   header include `_static/global/html/task_progress_strip.html`. A page that
   overrides `vars_for_template` SPREADS `task_template_vars(self)` in rather
   than retyping keys (see the shipped `GameStart`).
+- **The round clock** (`core/page_clock.TimedPage`, 2026-12-03): the shipped
+  decision page is `class GameStart(page_clock.TimedPage, TaskPage)`, so each
+  round has a server-side time limit (`round_time_limit_s`, 0 = untimed) shown
+  in the round top bar (`_static/global/html/round_topbar.html`). Your timed
+  page keeps the three duties GameStart shows: `page_clock.form_fields` in
+  get_form_fields (+ the hidden `round_clock_timed_out` input),
+  `page_clock.template_vars` spread into vars_for_template (+ the top bar and
+  `page_clock.js`), and `page_clock.finish` first in before_next_page,
+  discarding answers when it returns `server_timeout` 1. Decide what a time-out
+  means for YOUR answer there. Why: `.claude/decisions/task_and_treatments.md`.
 - **The payoff plumbing**: per-round results go in `Player.round_payoff` —
   NEVER `player.payoff`, which **will not boot** here: `payoff_guard`
   (`before/__init__.py`) scans the app modules at start-up and refuses a build

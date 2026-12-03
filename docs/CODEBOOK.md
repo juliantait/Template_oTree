@@ -750,6 +750,42 @@ Do not read a NULL as "never left" — it is "not measured".
 
 ---
 
+### The server-side round clock (`main.Player.round_clock_*`, 2026-12-03)
+
+The task page (`GameStart`) is timed by default: `round_time_limit_s` (120 s;
+0 = untimed) in the session config, the clock held by the SERVER
+(`core/page_clock.py`). It starts once the page is on screen (the browser's
+start message), a reload or reopened link continues it, and the page submits
+itself at 0:00. Why and how: `.claude/decisions/task_and_treatments.md`, "The
+server-side round clock".
+
+| Column | Type | Meaning |
+|---|---|---|
+| `round_clock_timed_out` | int / blank | `1` = the round ended on a time-out, `0` = submitted in time, **blank = untimed** (`round_time_limit_s` 0, or a page that never reached its submit). The authoritative value is the server's (`page_clock.finish`); the browser's posted flag is only a claim. |
+| `round_clock_reloads` | int / blank | Serves of the task page after the first: a reload, a reopened link, the back-and-forth of a second device. `0` = seen once. Blank = untimed. |
+| `round_clock_json` | JSON / blank | The clock's full record, keyed by page name (`{"v": 1, "pages": {"GameStart": {...}}}`), below. Blank = untimed. |
+
+Per page in `round_clock_json`: `limit` (s), `served` (epoch s of the first
+serve), `serves`, `reloads`, `start` (epoch s, server time), `src` (`client` =
+the browser's start message once the page was shown; `served` = no start message
+had arrived before a reload, so the FIRST serve was taken), `clock_start`
+(browser epoch s) and `load_to_clock` (ms from the request to the clock start),
+`end`, `secs` (time used; blank when never started), `timed_out`,
+`server_timeout` (`1` = the server closed it: the time ran out while the page
+was closed, or the submit came more than 5 s after the limit), and `events`
+(`reload`, `server_timeout` with `at` serve / submit, `stale` = a message from
+an old tab of another page index, ignored, `early_claim` = the browser said
+time-out with time left, not believed).
+
+**Reading a time-out.** `round_clock_timed_out = 1` with `server_timeout 0`:
+the countdown hit 0:00 on the page and the page submitted itself; the slider
+value placed in time is kept (blank if never moved). With `server_timeout 1`
+the server closed the round and **the slider is stored blank (the round pays
+0) whatever the browser posted**, because anything posted came after the time.
+**No JavaScript** (or a blocked start message and no reload): the clock never
+starts, the round is untimed for them, `secs` is blank and `round_clock_timed_out`
+is `0`.
+
 ## Bot detection — active ejectors (bucket A) and ex-post quality flags (bucket B)
 
 The full design is `_ai/ai_bot_detection_spec.md`. All columns are **participant
@@ -951,7 +987,9 @@ Fill in per-study fields as you build the task. The template ships with:
   "The payment record" above), `client_ms` (passive time-on-page capture,
   `telemetry_passive_capture` flag), and the PASSIVE FOCUS TRACE pair
   `focus_trace_departures` / `focus_trace_unfocused_ms` (`telemetry_focus_trace`
-  flag — see "Passive focus trace" in the secondary telemetry tier above).
+  flag — see "Passive focus trace" in the secondary telemetry tier above), and
+  the ROUND CLOCK trio `round_clock_timed_out` / `round_clock_reloads` /
+  `round_clock_json` (see "The server-side round clock" in the secondary tier).
 - `outro.Player`: demographics + payment fields (`age`, `gender`, `bank`,
   `bic`, `sepa`, `earned`, `payouts`, …), and `feedback` (free text, collected
   only when the `pilot_feedback` flag is on).
@@ -1003,6 +1041,16 @@ the copy could only ever be empty. The record is the participant field
 benign for an existing database — the leftover table column is simply unread — so
 this needs no `resetdb`, unlike an ADDED column.
 
+**Added columns (2026-12-03):** `main.Player.round_clock_json`,
+`round_clock_reloads` and `round_clock_timed_out` — the server-side round clock
+(see "The server-side round clock" in the secondary tier above). New columns
+rather than the spares, because the template has no live data to protect. A
+SCHEMA change: deploying it over a database that predates it needs the same
+`otree resetdb` treatment as any added column. Two session config keys come with
+it, `round_time_limit_s` (120) and `round_clock_note_s` (5): not a schema change,
+and a session created before them reads the shipped defaults (common.cfg), so it
+becomes timed.
+
 **Added participant fields (2026-08-23):** `participant.build_sha` and
 `participant.build_number` — build provenance (see "Build provenance" in the
 design-and-flow tier above). **NOT a schema change**: participant fields live in
@@ -1025,7 +1073,8 @@ an export holding only such sessions has no column. Also **not a schema change**
 **Deploying this over a study that HAS data needs `otree resetdb`** — the
 build ADDS `before.Player.prolific_label_conflict`, (since 2026-08-13)
 `main.Player.round_payoff`, and (since 2026-08-18) `main.Player.
-focus_trace_departures` / `focus_trace_unfocused_ms`, and oTree has no
+focus_trace_departures` / `focus_trace_unfocused_ms`, (since 2026-12-03) the
+`main.Player.round_clock_*` trio, and oTree has no
 migrations, so a database without those columns 500s on every page that loads
 the model. Retiring the in-flight sessions is not sufficient. See the warning box
 under "Before a deploy" in `.claude/reference/build_and_deploy.md` for the full procedure and the one
