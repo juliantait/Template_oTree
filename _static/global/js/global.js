@@ -245,6 +245,24 @@
             nextButton.click();
         }
     });
+
+    // Wheel / trackpad scrolling must not change a number field (2026-12-03,
+    // .claude/decisions/styling_and_ui.md). Browsers step a FOCUSED
+    // <input type="number"> on wheel, so a participant who typed an answer and
+    // then scrolled changed it without noticing. Blurring the field before the
+    // default action keeps the page scrolling and the value as typed;
+    // preventDefault would also stop the scroll. An element blur fires no window
+    // 'blur', so focus_trace / tab_monitor / telemetry_capture see nothing.
+    document.addEventListener('wheel', function (event) {
+        try {
+            var el = event.target;
+            if (el && el.tagName === 'INPUT' && el.type === 'number' &&
+                el === document.activeElement) {
+                el.blur();
+            }
+        } catch (e) { /* never block a page */ }
+    }, { capture: true, passive: true });
+
     // --- SCROLL AFFORDANCE (progressive enhancement) -------------------------
     // Marks every scroll region with `is-scrollable-up` / `is-scrollable-down`
     // so base.css can fade the CONTENT toward whichever edge still has more

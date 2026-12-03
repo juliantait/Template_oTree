@@ -6,6 +6,23 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## Scrolling never changes a number field, 2026-12-03
+
+**What it is.** `global.js` listens for `wheel` (document, capture, passive). When the
+wheel is over an `<input type="number">` that has focus, it blurs the field. The page
+scrolls on and the value stays as typed. Range sliders are untouched.
+
+**Why.** Browsers step a focused number field on wheel or trackpad scroll. In a human
+baseline run of the Experts app (AI_in_Research `ai_agent_detection`, report of
+2026-12-01, H1) questionnaire numbers changed 2-24 times with no key pressed: wrong
+answers, and agent-detection counts of "value changed without a key" tripped by a human.
+Blur rather than `preventDefault`, which would also stop the page scrolling.
+
+**Telemetry.** An element blur fires no window `blur`, so `focus_trace`, `tab_monitor`
+and `telemetry_capture` record nothing new. Checked headless in Chromium: value kept,
+page scrolls, no window blur; without the handler the value moved and the page did not
+scroll. `STATIC_VERSION` 27 -> 28.
+
 ## Enter belongs to the focused control; everywhere else it still moves on, 2026-11-05
 
 **What it is.** `global.js` binds Enter to the page's forward action. It now first asks

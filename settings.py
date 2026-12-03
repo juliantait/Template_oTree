@@ -515,7 +515,9 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # (base.css `.dotbi-image` aspect-ratio + placeholder fill) so the page no longer
 # jumps ~130-190px when it arrives; dot_bi.js comment updated for the inline
 # reveal in before/dot_bi.html. See .claude/decisions/screening_and_integrity.md.
-STATIC_VERSION = '27'
+# 27 -> 28 on 2026-12-03: global.js blurs a focused number field on wheel so
+# scrolling no longer changes its value. See .claude/decisions/styling_and_ui.md.
+STATIC_VERSION = '28'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
