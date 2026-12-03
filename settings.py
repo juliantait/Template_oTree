@@ -518,7 +518,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 27 -> 28 on 2026-12-03: global.js blurs a focused number field on wheel so
 # scrolling no longer changes its value. See .claude/decisions/styling_and_ui.md.
 # 28 -> 29 on 2026-12-03: base.css gap above Continue on the DOT-BI page.
-STATIC_VERSION = '29'
+# 29 -> 30 on 2026-12-03: the server-side round clock (page_clock.js, the round
+# top bar and the reload note in base.css). See
+# .claude/decisions/task_and_treatments.md.
+STATIC_VERSION = '30'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -636,6 +639,17 @@ SESSION_CONFIG_DEFAULTS = dict(
     # NUM_ROUNDS is fixed at import from this value (the MAX). A config may set
     # it LOWER to run fewer rounds, never higher.
     num_experimental_rounds=5,
+    # THE ROUND CLOCK (core/page_clock.py, 2026-12-03). Each game round's task
+    # page has a time limit, held by the SERVER: it starts once the page is on
+    # screen, and a reload or reopened link continues it ("You already opened
+    # this round. The clock kept running."). At 0:00 the page submits itself;
+    # a round whose time ran out while the page was closed is stored as a
+    # time-out. 0 = untimed (no countdown, nothing recorded). Read through
+    # common.cfg, so a session created before the key gets this default.
+    round_time_limit_s=120,
+    # Seconds the reload note stays on screen before it closes itself (it has
+    # an OK button too). 0 = it stays until OK is pressed.
+    round_clock_note_s=5,
 
     # =========================================================================
     # CONSENT

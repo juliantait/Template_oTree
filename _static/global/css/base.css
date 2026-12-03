@@ -1941,6 +1941,113 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
     transition: width .3s ease;
 }
 
+/* --- COMPONENT: round top bar (round + countdown) ----------------------------
+   _static/global/html/round_topbar.html; the countdown is driven by
+   _static/global/js/page_clock.js (the server-side round clock,
+   core/page_clock.py, 2026-12-03). Ported from the Experts round's top bar
+   (Julian: "a very elegant look"): the round on the left, "Time left", a slim
+   bar and m:ss on the right, a hairline under the bar. Near the end (the last
+   10 s, the .is-low class the script sets) the digits and the fill turn amber.
+   NO LAYOUT JUMP: the digits are tabular and hold a fixed width, the bar has a
+   fixed width, and the colour change changes nothing else. At phone width the
+   row wraps instead of overflowing (the timer drops under the round label,
+   right-aligned). */
+.round-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
+    width: 100%;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+}
+.round-topbar__round {
+    font-weight: 600;
+    color: var(--ink);
+}
+.round-timer {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-left: auto;
+    min-width: 0;
+    color: var(--ink-mute);
+    font-size: .9em;
+    white-space: nowrap;
+}
+.round-timer__bar {
+    flex: 0 0 auto;
+    width: 128px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+}
+.round-timer__fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #94a1ae;
+    transition: width 1s linear;
+}
+.round-timer__clock {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--ink);
+    min-width: 2.6em;
+}
+.round-timer.is-low .round-timer__clock { color: #9a5b00; }
+.round-timer.is-low .round-timer__fill { background: #d9a03f; }
+@media (max-width: 420px) {
+    .round-timer { gap: 8px; }
+    .round-timer__bar { width: 72px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .round-timer__fill { transition: none; }
+}
+
+/* --- COMPONENT: the round clock's reload note ---------------------------------
+   "You already opened this round. The clock kept running." (+ " The time ran
+   out while the page was closed."). Built by page_clock.js on a reload of a
+   timed page. FIXED at the top of the window, so nothing on the page moves when
+   it appears or goes. On the ladder below it behaves as a TOAST (tier 1: no
+   backdrop, never moves layout, clears itself: after round_clock_note_s, 5 s by
+   default) WITH ONE DELIBERATE EXCEPTION: it has an OK button (Julian,
+   2026-12-03, as in Experts), so a reader can close it at once. Its own JS,
+   not global.js's toast, because of that button and the configurable time. */
+.clock-note {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9400;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--ink);
+    color: #fff;
+    border-radius: var(--r-sm);
+    padding: 10px 14px;
+    box-shadow: var(--shadow-lift);
+    font-size: .95em;
+    line-height: 1.4;
+}
+.clock-note[hidden] { display: none; }
+.clock-note__text { min-width: 0; }
+.clock-note__ok {
+    flex: 0 0 auto;
+    font: inherit;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, .6);
+    background: transparent;
+    color: #fff;
+    border-radius: var(--r-sm);
+    padding: 4px 10px;
+    cursor: pointer;
+}
+
 /* ===========================================================================
    THE NOTIFICATION TIER LADDER — the study's four ways of putting something in
    front of a participant, numbered 0–3 by how far OUTSIDE the experiment frame

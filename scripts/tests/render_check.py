@@ -1788,8 +1788,41 @@ def check_scroll_cue(server, browser):
 def check_task_progress(server, browser, facts):
     """U. The task screen states the round of the total, in text AND a bar."""
     section('U. Round-of-total progress on the task screens (item 7)')
+    # The TASK page says the round in the round top bar (round_topbar.html, with
+    # the server-side countdown, 2026-12-03): round left, timer right, one row
+    # on a desktop, no horizontal scroll on a phone. The PAYOFF page keeps the
+    # progress strip (text + bar), measured below.
     code, _ = walk_to(server.base, create_session('prolific', num_participants=2),
                       TASK_PAGES[0])
+    for vp_name, vp in VIEWPORTS.items():
+        context = browser.new_context(viewport=vp)
+        page = context.new_page()
+        page.goto(f'{server.base}/InitializeParticipant/{code}', wait_until='load')
+        page.wait_for_timeout(120)
+        m = page.evaluate("""() => {
+            const bar = document.querySelector('.round-topbar');
+            const r = document.querySelector('.round-topbar__round');
+            const t = document.querySelector('.round-timer');
+            if (!bar || !r || !t) return null;
+            const b = bar.getBoundingClientRect(), tr = t.getBoundingClientRect();
+            return {text: r.textContent.trim(), timer: t.textContent.replace(/\\s+/g, ' ').trim(),
+                    right: Math.abs(b.right - tr.right),
+                    scrollW: document.documentElement.scrollWidth, vw: window.innerWidth};
+        }""")
+        label = f'task @ {vp_name}'
+        if not check(m is not None, f'{label}: the round top bar renders with its timer'):
+            context.close()
+            continue
+        check(m['text'].startswith('Round 1 of '),
+              f'{label}: the top bar names the round AND the total ({m["text"]!r})')
+        check(m['timer'].startswith('Time left') and m['right'] < 2,
+              f'{label}: "Time left" and the countdown at the right edge ({m["timer"]!r})')
+        check(m['scrollW'] <= m['vw'],
+              f'{label}: no horizontal scroll ({m["scrollW"]} <= {m["vw"]})')
+        geometry.setdefault('task_topbar', {})[vp_name] = m
+        context.close()
+    code, _ = walk_to(server.base, create_session('prolific', num_participants=2),
+                      TASK_PAGES[1])
     for vp_name, vp in VIEWPORTS.items():
         context = browser.new_context(viewport=vp)
         page = context.new_page()
@@ -1809,7 +1842,7 @@ def check_task_progress(server, browser, facts):
                     fillBg: getComputedStyle(fill).backgroundColor,
                     pct: t.width ? Math.round(100 * f.width / t.width) : null};
         }""")
-        label = f'task @ {vp_name}'
+        label = f'payoff @ {vp_name}'
         if not check(m is not None, f'{label}: the progress strip renders'):
             context.close()
             continue

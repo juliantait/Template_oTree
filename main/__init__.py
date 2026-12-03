@@ -4,6 +4,7 @@ from otree.api import *
 from settings import INSTITUTION_NAME, SESSION_CONFIG_DEFAULTS, STATIC_VERSION
 from core import common
 from core import participant_tab_monitor
+from core import page_clock
 num_experimental_rounds = SESSION_CONFIG_DEFAULTS['num_experimental_rounds']
 
 # One implementation, in common.flag (raw config.get — see its docstring for
@@ -115,6 +116,21 @@ class Player(BasePlayer):
     # flush. No honest browser gets near the cap. (Mirrors exp_pilots' bound.)
     focus_trace_departures = models.IntegerField(blank=True, min=0, max=10_000)
     focus_trace_unfocused_ms = models.FloatField(blank=True)
+    # THE SERVER-SIDE ROUND CLOCK (core/page_clock.py, 2026-12-03). The task
+    # page is timed by default (round_time_limit_s; 0 = untimed) and its clock
+    # is held by the server, so a reload or a reopened link continues it.
+    #   * round_clock_json: the clock's record, JSON keyed by page name (start,
+    #     end, serves, reloads, time-out, events; shape in core/page_clock.py
+    #     and docs/CODEBOOK.md). Written by the server only, never a form field.
+    #   * round_clock_reloads: serves of the timed page after the first.
+    #   * round_clock_timed_out: 1 = the round ended on a time-out, 0 = in time,
+    #     empty = untimed. ALSO the hidden form field the countdown fills at an
+    #     on-page time-out; page_clock.finish overwrites it with the server's
+    #     verdict in before_next_page, so the posted value is never stored as is.
+    #     Bounded 0..1 so a hand-crafted POST cannot write anything else.
+    round_clock_json = models.LongStringField(blank=True)
+    round_clock_reloads = models.IntegerField(blank=True, min=0)
+    round_clock_timed_out = models.IntegerField(blank=True, min=0, max=1)
     # --- spare columns (future-proofing) -------------------------------------
     # Never rename in place. To repurpose one, record the mapping (with a date)
     # in docs/CODEBOOK.md and add a rename-before-launch todo. See the repurpose
@@ -238,11 +254,19 @@ class TaskPage(participant_tab_monitor.MonitoredPage):
 
 # INSERT YOUR GAME PAGES HERE
 
-class GameStart(TaskPage):
+class GameStart(page_clock.TimedPage, TaskPage):
     # The task wiring (gating, monitor binding, js_vars, base template vars)
     # is INHERITED from TaskPage — subclass it, never copy it (see its
     # docstring for the two gotchas).
+    #
+    # TIMED BY DEFAULT (core/page_clock.TimedPage, 2026-12-03): the round has a
+    # server-side time limit from `round_time_limit_s` (0 = untimed). TimedPage
+    # wraps live_method and js_vars so the monitor's still reach the page
+    # (delegated / spread), and counts each serve of the page. The three
+    # duties on this page: the hidden field (get_form_fields), the top bar's
+    # clock (vars_for_template) and page_clock.finish (before_next_page).
     template_name = 'main/game.html'
+    time_limit_key = 'round_time_limit_s'
     form_model = 'player'   # the slider answer (+ any telemetry hidden fields)
 
     @staticmethod
@@ -256,6 +280,8 @@ class GameStart(TaskPage):
             fields.append('client_ms')
         if _flag(player, 'telemetry_focus_trace'):
             fields += ['focus_trace_departures', 'focus_trace_unfocused_ms']
+        # The clock's hidden time-out flag, only while the round is timed.
+        fields += page_clock.form_fields(player, GameStart)
         return fields
 
     def vars_for_template(self):
@@ -263,6 +289,8 @@ class GameStart(TaskPage):
             task_template_vars(self),
             telemetry_passive_capture=_flag(self, 'telemetry_passive_capture'),
             telemetry_focus_trace=_flag(self, 'telemetry_focus_trace'),
+            # the top bar's countdown (clock_on, clock_text, clock_pct)
+            **page_clock.template_vars(self, GameStart),
         )
 
     @staticmethod
@@ -274,6 +302,16 @@ class GameStart(TaskPage):
         # than 500-ing. The confirmation page (payoff.html) then shows it, and
         # finish_task_block collects it into participant.payoff_vector on the
         # last round — which is what outro.compute_final_payoff pays from.
+        # THE CLOCK FIRST: the server's verdict on time (core/page_clock.py).
+        # A round whose time the SERVER closed (it ran out while the page was
+        # closed, or the submit came long after the limit) is a time-out and
+        # its slider value came after the time, so it is stored EMPTY (paid 0),
+        # whatever the browser posted. An on-page time-out (the countdown hit 0
+        # and the page submitted itself) keeps the value placed in time, like a
+        # normal submit, with round_clock_timed_out = 1.
+        clock = page_clock.finish(player, GameStart)
+        if clock['server_timeout']:
+            player.slider_payoff_points = None
         chosen = player.field_maybe_none('slider_payoff_points')
         player.round_payoff = cu(chosen) if chosen is not None else cu(0)
         # Passive measurement: store the client-captured hidden fields (empty if

@@ -84,6 +84,18 @@ def main_test():
     for cls in (intro.instructing, intro.quiz, main.GameStart, main.payoff):
         check(issubclass(cls, participant_tab_monitor.MonitoredPage),
               f'{cls.__module__}.{cls.__name__} subclasses MonitoredPage')
+        # THE TIMED TASK PAGE (core/page_clock.TimedPage, 2026-12-03) wraps both
+        # bindings: its live_method answers the clock's own message type and
+        # DELEGATES everything else to the monitor's handler, and its js_vars
+        # SPREAD the monitor's. So for GameStart we assert the wrapped inner IS
+        # the shared implementation (and section 3 proves the delegation end to
+        # end), not identity of the outer function.
+        if cls is main.GameStart:
+            check(getattr(cls.live_method, '_page_clock_inner', None) is common.focus_live_method,
+                  'GameStart.live_method DELEGATES to common.focus_live_method (clock wrapper)')
+            check(getattr(cls.js_vars, '_page_clock_inner', None) is common.monitor_js_vars,
+                  'GameStart.js_vars SPREADS common.monitor_js_vars (clock wrapper)')
+            continue
         check(cls.live_method is common.focus_live_method,
               f'{cls.__name__}.live_method IS common.focus_live_method '
               f'(the ejecting handler, one implementation)')
@@ -195,8 +207,11 @@ def main_test():
     check('max_violations' in html,
           'the config in the page carries the configured thresholds '
           '(common.monitor_js_vars ran)')
-    check('progress-strip' in html,
-          'the shared progress-strip include rendered (task_template_vars '
+    # The task page states the round in the ROUND TOP BAR since 2026-12-03
+    # (round_topbar.html, with the server-side clock); the payoff page keeps the
+    # progress strip. Both read task_template_vars' numbers.
+    check('class="round-topbar"' in html and 'Round 1 of ' in html,
+          'the round top bar rendered with the round of the total (task_template_vars '
           'delivered its numbers)')
     from otree.database import DBSession
     from otree.models import Participant

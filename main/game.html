@@ -12,17 +12,22 @@
    patches it (the CLAUDE.md styling rule).
 
    STANDARD CARD FRAMING: the shared three zones (.experimental-header with the
-   progress strip / .experimental-content / .button-row), so the slider sits in
+   round top bar / .experimental-content / .button-row), so the slider sits in
    the normal card, not bare. NO .header-title here — the task screen states the
-   round through the progress strip, not a title (pinned by render_check). #}
+   round through the top bar ("Round N of M"), not a title (pinned by render_check). #}
 <div class="experimental-screen">
     <div class="screen-card">
         <div class="experimental-header">
-            {% include '_static/global/html/task_progress_strip.html' %}
+            {# THE ROUND TOP BAR (2026-12-03): the round on the left, the
+               server-side countdown on the right (core/page_clock.py). It
+               replaces the progress strip on this page so the round is said
+               once; the payoff page keeps the strip. With
+               round_time_limit_s = 0 it shows the round only. #}
+            {% include '_static/global/html/round_topbar.html' %}
         </div>
         <div class="experimental-content">
             {# NO in-content title here either: the task screen states the round
-               through the progress strip, and leading with a titled heading
+               through the top bar, and leading with a titled heading
                (whose top margin is larger than its bottom) would push the
                centred content off-centre in the frame (render_check Q2). The
                prompt is the first child and carries no outer margin, so the two
@@ -89,6 +94,13 @@
         <input type="hidden" name="focus_trace_unfocused_ms" id="focus_trace_unfocused_ms" value="">
         {% endif %}
 
+        {% if clock_on %}
+        <!-- The round clock's time-out flag: page_clock.js sets it to 1 when the
+             countdown reaches 0:00 and the page submits itself. The server
+             checks it against its own clock (core/page_clock.finish). -->
+        <input type="hidden" name="round_clock_timed_out" id="round_clock_timed_out" value="">
+        {% endif %}
+
         <div class="button-row">
             <input type="submit" value="Next" class="next-button">
         </div>
@@ -100,6 +112,11 @@
    submit when untouched). Included here because this page carries the slider;
    it is a no-op on any page without a .slider-elicit. #}
 <script src="{% static 'global/js/slider_elicit.js' %}?v={{ C.STATIC_VERSION }}"></script>
+{% if clock_on %}
+{# The server-side round clock's browser half: the countdown in the top bar,
+   the start message once the page is on screen, the reload note. #}
+<script src="{% static 'global/js/page_clock.js' %}?v={{ C.STATIC_VERSION }}"></script>
+{% endif %}
 
 {% if telemetry_passive_capture %}
 <script>

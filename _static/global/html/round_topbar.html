@@ -1,0 +1,28 @@
+{# THE ROUND TOP BAR: the round on the left, the countdown on the right
+   (ported from the Experts round, 2026-12-03; Julian: "a very elegant look").
+   Used by a TIMED page (core/page_clock.TimedPage); the shipped task page
+   (main/game.html) includes it in its header instead of the progress strip,
+   so "Round N of M" is said once. Component styles: base.css "round top bar".
+
+   Needs: round_count, rounds_total (main.task_template_vars) and clock_on,
+   clock_text, clock_pct (core.page_clock.template_vars). Untimed
+   (round_time_limit_s = 0): the round label only.
+
+   The countdown is SERVER-RENDERED at the time left, so its first paint is
+   already right (a reload shows the time that is left, not the full time);
+   _static/global/js/page_clock.js then ticks it. Fixed-width digits
+   (tabular-nums + min-width), so nothing moves as the seconds change.
+
+   EXCEPTION (the styling rule's marker): the fill width is an inline style
+   because it is a server-computed dynamic value, as in task_progress_strip.html.
+   No time-out warning line here, on purpose (Julian, 2026-12-03). #}
+<div class="round-topbar">
+    <span class="round-topbar__round">Round {{ round_count }} of {{ rounds_total }}</span>
+    {% if clock_on %}
+    <div class="round-timer" id="round-timer" role="timer" aria-live="off">
+        <span class="round-timer__label">Time left</span>
+        <div class="round-timer__bar"><div class="round-timer__fill" id="round-timer-fill" style="width: {{ clock_pct }}%;"></div></div>
+        <span class="round-timer__clock" id="round-timer-clock">{{ clock_text }}</span>
+    </div>
+    {% endif %}
+</div>
