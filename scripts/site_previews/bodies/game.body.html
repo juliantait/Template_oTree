@@ -2,17 +2,20 @@
      This is not the template's actual task: main/game.html ships a single-slider
      payoff elicitation (the reusable .slider-elicit component). This website
      screen instead invents a plausible stag-hunt decision page out of REAL
-     shipped components only — the round-of-total progress strip
-     (_static/global/html/task_progress_strip.html), the .mc-option choice
+     shipped components only — the round top bar with its countdown
+     (_static/global/html/round_topbar.html, frozen at 1:37 of a 2:00 limit,
+     fill 81% as core/page_clock.template_vars computes it), the .mc-option choice
      cards, the .panel callout, the .payoff-matrix reminder and the card's
      button row. Nothing here may be copied back into main/. -->
 <div class="experimental-screen">
     <div class="screen-card">
         <div class="experimental-header">
-            <div class="progress-strip">
-                <div class="progress-count">Round 3 of 10</div>
-                <div class="progress-track">
-                    <div class="progress-fill" style="width: 30%;"></div>
+            <div class="round-topbar">
+                <span class="round-topbar__round">Round 3 of 10</span>
+                <div class="round-timer" id="round-timer" role="timer" aria-live="off">
+                    <span class="round-timer__label">Time left</span>
+                    <div class="round-timer__bar"><div class="round-timer__fill" id="round-timer-fill" style="width: 81%;"></div></div>
+                    <span class="round-timer__clock" id="round-timer-clock">1:37</span>
                 </div>
             </div>
         </div>
