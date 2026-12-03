@@ -517,7 +517,8 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # reveal in before/dot_bi.html. See .claude/decisions/screening_and_integrity.md.
 # 27 -> 28 on 2026-12-03: global.js blurs a focused number field on wheel so
 # scrolling no longer changes its value. See .claude/decisions/styling_and_ui.md.
-STATIC_VERSION = '28'
+# 28 -> 29 on 2026-12-03: base.css gap above Continue on the DOT-BI page.
+STATIC_VERSION = '29'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,

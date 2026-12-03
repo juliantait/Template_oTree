@@ -2311,6 +2311,10 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
     border-radius: 8px;
 }
 .dotbi-answer-row { align-items: center; }
+/* A clear gap between the number box and Continue (Julian, 2026-12-03), so the
+   button does not read as part of the answer field. Fixed margin, no layout
+   dependency on the image, so the reserved-space fix above still holds. */
+.dotbi-challenge > .button-row { margin-top: 24px; }
 .dotbi-input {
     font: inherit;
     color: var(--color-text);
