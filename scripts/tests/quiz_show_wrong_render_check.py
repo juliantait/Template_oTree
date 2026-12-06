@@ -28,6 +28,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _repo import REPO_ROOT  # noqa: E402
 from quiz_answers import CORRECT, WRONG  # noqa: E402
+from browser_nav import click_new_doc  # noqa: E402
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8000').rstrip('/')
 AUTH = ('admin', os.environ.get('OTREE_ADMIN_PASSWORD', 'admin'))
@@ -111,8 +112,9 @@ def main():
                 for field, value in CORRECT.items():
                     page.check(f'input[name="{field}"][value="{value}"]')
                 page.check(f'input[name="{first}"][value="{WRONG[first]}"]')
-                page.locator('.button-row .next-button').last.click()
-                page.wait_for_load_state('load')
+                # The failed submit re-renders the quiz at the SAME URL: wait for
+                # the new document, not for a URL change (browser_nav.py).
+                click_new_doc(page, page.locator('.button-row .next-button').last)
                 m = page.evaluate(MEASURE, first)
                 page.screenshot(path=os.path.join(SHOTS, f'quiz_show_wrong_{w}x{h}.png'),
                                 full_page=True)

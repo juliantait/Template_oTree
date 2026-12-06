@@ -266,6 +266,16 @@ How to write one of these checks:
   screenshot loses the clearest scroll affordance there is.
 - **Render in production mode**, so the DEBUG var dump and the testing-only skip
   buttons are absent and the screenshots show the participant's page.
+- **Wait for the submit to really navigate** (`scripts/tests/browser_nav.py`).
+  `page.wait_for_load_state('load')` right after a submit returns at once while
+  the OLD document is still loaded, so the test reads the page it just left. In
+  Chromium Playwright's own `click()` hides this; WebKit, and any submit that
+  page JavaScript makes a moment later, do not. Use `nxt_leaving(page, name,
+  submit)` for a submit that must move on (waits until the URL leaves
+  `/<name>/`), and `click_new_doc(page, submit)` for one that may come back to
+  the SAME URL: an oTree error re-render (a wrong quiz or DOT-BI answer) keeps
+  the URL, so only a fresh document proves the answer came back.
+  `browser_nav_test.py` shows the race and both fixes against a slow server.
 - **`page.evaluate` still works with `java_script_enabled=False`**, so the
   no-JS rendering path can be driven and measured too. Do it: a page that works
   only with JS is a dead end for the participant it fails on.

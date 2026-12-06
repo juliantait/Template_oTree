@@ -9,6 +9,27 @@ the config-drift check in [`build_and_deploy.md`](build_and_deploy.md).
 
 ---
 
+## Browser tests wait for a NEW document after a submit, not for the load state — 2026-12-06
+
+`scripts/tests/browser_nav.py` holds two helpers: `nxt_leaving` (wait until the
+URL leaves the submitted page) and `click_new_doc` (mark the old document in
+`window`, wait until the mark is gone). `click_new_doc` looks like an odd
+busy-wait; it is the only signal that works for an oTree error re-render, which
+answers at the SAME URL, so neither a URL wait nor `wait_for_load_state` (which
+returns at once on the still-loaded old document) can tell the answer arrived.
+Ported from the Experts study, where a WebKit clickthrough stalled on pages it
+had already left. Not retro-fitted into every existing browser suite: they run in
+Chromium, where Playwright's own `click()` waits for the navigation it starts;
+use the helpers in new suites and when a suite moves to WebKit or submits from
+page JavaScript.
+
+**Enforced:** `scripts/tests/browser_nav_test.py` shows the race with a delayed
+JS submit and both helpers waiting it out; mutation-checked 2026-12-06 (the
+helpers' waits removed turns it red). Nothing enforces that a new suite uses them
+(the writing-tests skill says to).
+
+---
+
 ## The asset manifest is re-stamped by hand, so a test asserts it actually was — 2026-08-17
 
 `settings.STATIC_VERSION` is the cache-buster on every CSS/JS URL;
