@@ -66,9 +66,8 @@ GOTCHAS, inherited from TaskPage's docstring and still true:
     `outro_live_method` below (NOT to common.focus_live_method* directly, which
     would skip the shared live channel), as `outro.results_live_method` does.
 """
-from otree.api import Page
-
 from core import common, livechannel
+from core.devicelock import DeviceLockedPage
 
 
 def _with_livechannel(monitor_handler):
@@ -102,9 +101,11 @@ def unmonitored_js_vars(player):
     return {}
 
 
-class MonitoredPage(Page):
+class MonitoredPage(DeviceLockedPage):
     """The default base for every page after the agreement screen — the
-    EJECTING phase (intro + main). Subclass it and write content; the monitor
+    EJECTING phase (intro + main). It is also under the DEVICE LOCK after
+    consent (core/devicelock.DeviceLockedPage): an excluded device gets the
+    "continue on the device you started on" overlay instead of the page. Subclass it and write content; the monitor
     wiring is inherited, and forgetting it is structurally impossible.
 
     To opt a page out of monitoring, say so explicitly::

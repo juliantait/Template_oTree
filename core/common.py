@@ -567,6 +567,11 @@ def init_participant(participant):
     # every index; not anything id-related, because the gate must be able to
     # answer the question on a request for any page.
     participant.consent_submitted = False
+    # THE DEVICE LOCK AFTER CONSENT: seeded so both columns are always present
+    # (False / 0 = nothing happened). One implementation, in devicelock;
+    # imported here because devicelock imports this module.
+    from core import devicelock
+    devicelock.init_participant_fields(participant)
     # BOT DETECTION — every field seeded so no export row is ever blank, and so
     # the "0 = clean OR never reached" read holds from creation (see CODEBOOK and
     # _ai/ai_bot_detection_spec.md §4). bot_dotbi_passed is NULLABLE (None = not

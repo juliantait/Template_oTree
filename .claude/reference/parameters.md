@@ -48,7 +48,9 @@ run fewer rounds, never more.
 (where a screened-out participant is sent, codeless) have their own reference
 section — **[The device check](entry_and_identity.md#the-device-check-what-it-inspects-and-what-it-cannot)**
 — because the name promises more certainty than any User-Agent check can
-deliver. Read it before narrowing the list.
+deliver. Read it before narrowing the list. **`prolific_device_lock`** (shipped
+on) extends a narrowed list past consent without screening anybody out: see
+[The device lock after consent](entry_and_identity.md#the-device-lock-after-consent).
 
 Every participant field, exit code, stage timestamp and future-proofing spare
 column is documented in **`docs/CODEBOOK.md`** (including the repurpose convention for

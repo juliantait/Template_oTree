@@ -298,7 +298,8 @@ participant leaves early. Defined in `settings.EXIT_CODES`.
 >   every verdict, so "how many people did the gate turn away?" is answered from
 >   those, not from the exit code;
 > * after consent nothing here applies: the check never touches a participant
->   past `participant.consent_submitted`.
+>   past `participant.consent_submitted`. (The device LOCK after consent,
+>   `device_lock_*`, writes no exit code: see the `before.Player` notes.)
 
 When you add an outcome, add it to `settings.EXIT_CODES` **and** this table —
 with the place that sets it. Every code in the table must be set by real code:
@@ -967,6 +968,19 @@ Fill in per-study fields as you build the task. The template ships with:
     (`{ts, ua, device, screened_out, action}`, oldest first, deduped, first
     entry never dropped); the flat facts to filter on are the participant fields
     `screenout_active` and `screenout_cleared`.
+  - **The device lock after consent** (`prolific_device_lock`, core/devicelock.py,
+    added 2026-12-06). After consent, a request from a device the allow-list
+    excludes gets a "Please continue on the device you started on" overlay
+    instead of the page; NOTHING terminal is written, so it is never a reason
+    to exclude and never touches `exit_code` or the `screenout_*` fields.
+    Participant fields: `device_lock_switched` (True once a usable User-Agent
+    after consent differed from the first usable one: a second device, or a
+    browser that changed its string) and `device_lock_block_count` (page
+    requests answered with the overlay; 0 with the shipped allow-list, which
+    excludes nothing). `participant_extra['device_lock_log']` holds the first
+    User-Agent after consent and every change (`{ts, ua, device, page, action:
+    'first'|'change', blocked}`, capped at 30, the first entry kept). A
+    session created before the key runs without the lock (`common.flag`).
 - `intro.Player`: the quiz fields from `intro/quiz_items.py`,
   `num_failed_attempts`, `quiz_attempt_log` (every graded submission — see
   the section above), and `redoinstructions` (`1` on the quiz submission that

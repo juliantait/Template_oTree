@@ -255,8 +255,10 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
   DETECTED TYPE as its screen-out cause. Held rather than walked to an ending
   because the verdict must stay re-decidable: a later PRE-CONSENT request from
   an accepted device CLEARS it (oTree only moves forward, so a participant sent
-  to an ending could never come back to consent). After consent the check never
-  applies again. The way out carries NO completion code, so their submission
+  to an ending could never come back to consent). After consent the screen-out
+  never applies again; instead the DEVICE LOCK (`prolific_device_lock`, shipped
+  on, inert under the default list) serves an excluded device a "continue on the
+  device you started on" overlay in place of the page, ending nothing. The way out carries NO completion code, so their submission
   stays open. Shipped permitting all four types, so by default the check does
   nothing — no participant-visible effect of any kind. `computer` covers laptops
   and desktops alike (a browser cannot distinguish them, so there is no `laptop`

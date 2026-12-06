@@ -138,10 +138,12 @@ question, and they never advance into the study.
 - **Accepted consequence:** the exit code is therefore no longer write-once. An
   export taken while somebody is mid-switch shows a `-4` that later changes;
   `screenout_cleared` and the history are how you tell those rows apart.
-- **After consent the check never applies again** — not to a participant who
-  switches to a phone mid-study, and not to anyone already running when a deploy
-  turns it on. The boundary is the durable `consent_submitted` flag, never a
-  page index.
+- **After consent the SCREEN-OUT never applies again** — not to a participant
+  who switches to a phone mid-study, and not to anyone already running when a
+  deploy turns it on. The boundary is the durable `consent_submitted` flag,
+  never a page index. What does apply after consent is the separate,
+  non-terminal **device lock** below: it can stop a page from being served to
+  an excluded device, but it never screens anybody out or writes an exit code.
 - **The way out carries NO completion code.** The button is a plain link to
   `prolific_screenout_return_url` (the Prolific participant site). A completion code
   would close their submission the moment they clicked, and a returned
@@ -155,6 +157,40 @@ question, and they never advance into the study.
   no label, so nothing can rematch them and they get a fresh row on their next
   visit. That is acceptable and visible in the data — see also *Rebinding a room
   mid-study* below.
+
+### The device lock after consent
+
+The screen-out stops at consent, so somebody who consents on a laptop and then
+opens the study link on a phone would land on their current page and carry on.
+`prolific_device_lock` (shipped `True`; `core/devicelock.py`) closes that gap
+without touching the soft wall's rules:
+
+- **Same classifier, same predicate.** After consent every page request is
+  classified as on entry (`common.classify_device`,
+  `common.device_screens_out`). Only POSITIVE evidence of an excluded type
+  blocks; an undetermined header is served normally. With the shipped
+  allow-list (all four types) it blocks nobody.
+- **Nothing is ended.** An excluded device gets
+  `_static/global/html/device_lock_page.html` instead of the page, GET or POST:
+  the shared blocking overlay (`blockov`, variant `device`) saying "Please
+  continue on the device you started on". No form, no live socket, so it cannot
+  submit a page, start the round clock or report to the tab monitor. No exit
+  code, no `screenout_*` field, no screen-out history entry. The allowed device
+  continues at once.
+- **No way off the page.** The screen-out's way out carries a request-return
+  code; offering it here would invite somebody half-way through to end their
+  participation.
+- **Not applied** before consent (the screen-out's job), or once the exit code
+  is no longer 0 (finished, ended, removed: they may read their ending
+  anywhere).
+- **Where:** `devicelock.DeviceLockedPage.inner_dispatch`, inherited by every
+  monitored page (`participant_tab_monitor.MonitoredPage`) and by the `before`
+  pages after consent (`ConfirmProlificID`, `TabMonitorAgree`, `DotBiGate`).
+- **Recorded:** `device_lock_switched`, `device_lock_block_count`,
+  `participant_extra['device_lock_log']` (CODEBOOK).
+- **Switch:** `prolific_device_lock=False` restores the old behaviour (the
+  phone carries on). Read with `common.flag`: a session created before the key
+  existed runs without the lock.
 
 ### The limits, stated plainly
 
@@ -182,7 +218,8 @@ out.
 | `scripts/tests/device_gate_test.py` §A3b | control-character/`None`/non-string values classify as `UNDETERMINED` (uvicorn rejects control-character headers before app code, so there is no HTTP leg for that one) |
 | `scripts/tests/device_gate_test.py` §B–C | an excluded type never sees consent, gets exit `-4` with the DETECTED type as its cause and copy written for that type; any type can be excluded; `unknown` is configurable like the rest |
 | `scripts/tests/screenout_softwall_test.py` §1–4 | verdict written immediately (closed tab still exports `-4`); cleared on returning from an accepted device with **both** verdicts in the history; re-screened on going back; a cleared participant completes as an ordinary `exit_code=1` |
-| `scripts/tests/screenout_softwall_test.py` §5 | a participant who consented on a computer and then switches to a phone is **never** touched, whatever the allow-list says |
+| `scripts/tests/screenout_softwall_test.py` §5 | a participant who consented on a computer and then switches to a phone is **never screened out**, whatever the allow-list says: with the lock off they complete on the phone; with it on the phone gets the overlay, the screen-out writes nothing, and the computer completes with exit 1 |
+| `scripts/tests/device_lock_test.py` | the device lock after consent: overlay instead of the page (GET and POST, nothing submitted), nothing terminal written, the allowed device continues, the default allow-list blocks nobody, an undetermined header is served and is not a switch, a finished participant is not blocked, the switch off and a frozen session without the key run without it |
 | `scripts/tests/screenout_softwall_test.py` §6–7 | the way out is a real `<a href>` with no completion code and no `onclick`; re-entry after pressing it does not silently revive the row |
 | `scripts/tests/screenout_softwall_test.py` §8 | the asymmetry, both directions, side by side: the same unusable header allows a fresh participant and does **not** clear an already-screened one |
 | `scripts/tests/identity_test.py` | one row per id across re-entry, two tabs and case/whitespace variants; a clashing id claim is refused silently; a duplicate label that exists anyway does not 500; a rebound room orphans people |

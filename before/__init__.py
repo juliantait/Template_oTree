@@ -48,6 +48,7 @@
 
 from otree.api import *
 from core import common
+from core import devicelock
 from core import dot_bi
 from core import fee_guard
 from core import identity
@@ -777,7 +778,7 @@ class welcome(Page):
             return upcoming_apps[-1]
 
 
-class ConfirmProlificID(Page):
+class ConfirmProlificID(devicelock.DeviceLockedPage):  # after consent: under the device lock
     """Confirm the recruitment-platform id — the ONLY page that mentions Prolific.
 
     Everything platform-specific was moved off the shared consent page onto this
@@ -837,7 +838,7 @@ class ConfirmProlificID(Page):
         common.stamp_left_before_app(player.participant)
 
 
-class TabMonitorAgree(Page):
+class TabMonitorAgree(devicelock.DeviceLockedPage):  # after consent: under the device lock
     """Arms the tab-switch monitor. Shown only when `tab_monitor` is on.
 
     On submit the template sets `sessionStorage.tabMonitorAgreed = '1'`; the
@@ -923,7 +924,7 @@ class TabMonitorAgree(Page):
         common.stamp_left_before_app(player.participant)
 
 
-class DotBiGate(Page):
+class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device lock
     """A2 — the DOT-BI visual bot gate (bucket A ejector; the primary ACTIVE
     check). A bundled pre-rendered animated variant shows a hidden number; the
     participant types it. A wrong answer under working JS is a DEFINITE, GENTLE

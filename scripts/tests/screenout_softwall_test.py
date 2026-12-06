@@ -23,8 +23,11 @@ WHAT IS CHECKED HERE
      and `screenout_cleared` still records that a switch happened.
   4. ORDINARY AFTERWARDS — a cleared participant consents and completes with
      exit code 1, indistinguishable from anyone else except for the history.
-  5. NEVER TOUCHED AFTER CONSENT — someone who consented on a computer and then
-     switches to a phone is not screened out, whatever the allow-list says.
+  5. NEVER SCREENED OUT AFTER CONSENT — someone who consented on a computer and
+     then switches to a phone is not screened out, whatever the allow-list
+     says. With the device lock off they complete on the phone; with it on
+     (shipped) the phone gets the "continue on the device you started on"
+     overlay, the screen-out still writes nothing, and the computer completes.
   6. THE WAY OUT — a real <a href> to the platform with NO completion code, that
      works with JavaScript disabled (it is not a scripted button), and pressing
      it changes no server state.
@@ -210,37 +213,68 @@ def scenario_soft_wall(base):
           f"history: the whole story is still there: {actions(st)}")
 
 
-def scenario_after_consent(base):
-    print('\n--- 5. after consent the check does not apply, ever ---')
-    created = create(base, ['computer'])
+def _consent_on_computer(base, label, **fields):
+    created = create(base, ['computer'], **fields)
     sc = created['code']
-    url = entry_url(created, 'AFTERCONSENT1')
+    url = entry_url(created, label)
     desktop, r = enter(base, url, DESKTOP_UA, 'desktop entry')
     p_code = participant_code(r.url)
-    check(CONSENT_MARKER in r.text, 'desktop entry: at consent')
-    # Submit consent on the computer...
+    check(CONSENT_MARKER in r.text, f'{label}: desktop entry at consent')
     fp = FormParser(); fp.feed(r.text)
     r = desktop.post(r.url, data=build_payload(fp.inputs, ENTRY_OVERRIDES, {},
                                                warn=False), allow_redirects=True)
     st = state(base, sc, p_code)
     check(st['consent_submitted'] is True,
-          'the consent SUBMISSION is recorded as a durable participant flag')
-    history_before = actions(st)
+          f'{label}: the consent SUBMISSION is recorded as a durable participant flag')
+    return sc, p_code, desktop, r, st
 
-    # ...then carry on from a phone for the whole rest of the study.
+
+def scenario_after_consent(base):
+    print('\n--- 5. after consent the SCREEN-OUT does not apply, ever ---')
+    # 5a. THE DEVICE LOCK OFF (prolific_device_lock=False): exactly the soft
+    # wall's original rule. The phone carries on and completes.
+    sc, p_code, desktop, r, st = _consent_on_computer(
+        base, 'AFTERCONSENT1', prolific_device_lock=False)
+    history_before = actions(st)
     phone = requests.Session()
     phone.headers['User-Agent'] = PHONE_UA
     phone.cookies.update(desktop.cookies)
     r = phone.get(r.url, allow_redirects=True)
     check(SCREENOUT_MARKER not in r.text,
-          'phone AFTER consent: not screened out on the next page')
+          'lock off, phone AFTER consent: not screened out on the next page')
     r = walk_on(base, phone, r, 'phone after consent')
     st = state(base, sc, p_code)
-    check(st['screenout_active'] is False, 'phone after consent: never screened out')
+    check(st['screenout_active'] is False, 'lock off, phone after consent: never screened out')
     check(st['exit_code'] == 1,
-          f"phone after consent: completes normally (exit {st['exit_code']})")
+          f"lock off, phone after consent: completes normally (exit {st['exit_code']})")
     check(actions(st) == history_before,
-          f'phone after consent: the gate wrote NOTHING at all ({actions(st)})')
+          f'lock off, phone after consent: the gate wrote NOTHING at all ({actions(st)})')
+
+    # 5b. THE DEVICE LOCK ON (shipped): the phone is held on the "continue on
+    # the device you started on" overlay instead of the page (core/devicelock.py),
+    # but the SCREEN-OUT still never applies: no -4, no screenout_* field, no
+    # history entry. Back on the computer the participant completes.
+    sc, p_code, desktop, r, st = _consent_on_computer(base, 'AFTERCONSENT2')
+    history_before = actions(st)
+    here = r.url
+    phone = requests.Session()
+    phone.headers['User-Agent'] = PHONE_UA
+    phone.cookies.update(desktop.cookies)
+    r = phone.get(here, allow_redirects=True)
+    text = visible_text(r.text)
+    check(r.status_code == 200 and 'Please continue on the device you started on' in text,
+          'lock on, phone AFTER consent: the device-lock overlay, not the page')
+    check(SCREENOUT_MARKER not in text, 'lock on: and NOT the screen-out page')
+    st = state(base, sc, p_code)
+    check(st['screenout_active'] is False and st['exit_code'] == 0,
+          f"lock on: never screened out, exit code untouched ({st['exit_code']})")
+    check(actions(st) == history_before,
+          f'lock on: the screen-out gate wrote NOTHING ({actions(st)})')
+    r = desktop.get(here, allow_redirects=True)
+    r = walk_on(base, desktop, r, 'back on the computer')
+    st = state(base, sc, p_code)
+    check(st['exit_code'] == 1,
+          f"lock on: back on the computer, completes normally (exit {st['exit_code']})")
 
 
 def scenario_way_out(base):

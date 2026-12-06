@@ -6,6 +6,52 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## After consent an excluded device is held on an overlay, not screened out — 2026-12-06
+
+Ported from the Experts study (commit 648d5ea, `common/devicelock.py`). The soft
+wall stops at consent by design, which left a hole: somebody who consents on a
+laptop and then opens the study link on a phone carried on, mid-task, on the
+device the study said it cannot use. `core/devicelock.py` (switch
+`prolific_device_lock`, shipped **on**) serves such a request the shared
+blocking overlay ("Please continue on the device you started on") instead of the
+page, GET and POST, before any page code runs.
+
+- **It is not a second screen-out.** No exit code, no `screenout_*` field, no
+  screen-out history; the soft wall's "after consent the check never applies
+  again" still holds for the screen-out, and `screenout_softwall_test.py` §5 now
+  pins both halves (lock off: the phone completes; lock on: overlay, screen-out
+  untouched, the computer completes). Collapsing the two would have put `-4` on
+  people half-way through a study.
+- **One classifier, one predicate.** Blocking uses `common.classify_device` and
+  `common.device_screens_out`, the entry check's own, so the lock can never
+  block a type the entry admits, and an UNDETERMINED header is served (blocking
+  needs positive evidence, the same asymmetry). With the shipped allow-list it
+  blocks nobody, which is why it ships on: it acts only through the allow-list
+  a study already chose.
+- **Read with `common.flag`** (missing = off): a session created before the key
+  keeps the behaviour it was created with. *Rejected:* the Experts reading
+  through the safe accessor (missing = the shipped default, on), which would
+  change a running session's behaviour on deploy.
+- **No way off the overlay.** The only Prolific link for a device problem is the
+  screen-out's request-return code; offering it mid-study would invite ending a
+  participation that is half done.
+- **Not applied** once the exit code is no longer 0 (they may read their ending
+  anywhere), nor before consent.
+- **`device_lock_switched` stays out of `tab_monitor_flag`.** Experts ranked a
+  device switch inside its attention flag; here the tab monitor's flag names
+  the tab monitor only (data_export.md, family-first naming), so the switch is
+  its own column.
+- Where: `devicelock.DeviceLockedPage.inner_dispatch`, inherited by every
+  `MonitoredPage` and by `before`'s `ConfirmProlificID`, `TabMonitorAgree` and
+  `DotBiGate`. The consent page itself stays a plain `Page`.
+
+**Enforced:** `scripts/tests/device_lock_test.py` (red with the hook disabled:
+13 checks), `screenout_softwall_test.py` §5, `blockov_render_check.py` leg 4 (the
+page measured with JavaScript off on two phone sizes), `frozen_config_test.py`
+(`prolific_device_lock` in `STRIPPED`).
+
+---
+
 ## The single oTree room was renamed `experiment` → `study`, so the URL reads `/room/study` — 2026-08-17
 
 Decided by Julian. The participant-facing room URL is the one bit of plumbing a

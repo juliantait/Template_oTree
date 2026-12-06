@@ -96,6 +96,8 @@ STRIPPED = [
     'screen_lock',
     # recruitment plumbing
     'prolific_capture_participant_id', 'prolific_completion_redirects', 'prolific_allowed_devices',
+    # the device lock after consent: a MODULE flag (common.flag), missing => off
+    'prolific_device_lock',
     'prolific_cc_code', 'prolific_noconsent_code', 'prolific_dq_quiz_code',
     'prolific_dq_tab_code', 'prolific_device_code',
     # the two neutral bot-detection return codes (missing => shipped placeholder

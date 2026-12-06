@@ -528,7 +528,9 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 31 -> 32 on 2026-12-06: the shared blocking overlay (blockov.css, blockov.js,
 # blockov.html), linked from css_bundle.html, and its specimen in template.html.
 # See .claude/decisions/screening_and_integrity.md.
-STATIC_VERSION = '32'
+# 32 -> 33 on 2026-12-06: the device-lock page (device_lock_page.html). See
+# .claude/decisions/entry_and_identity.md.
+STATIC_VERSION = '33'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -997,6 +999,19 @@ SESSION_CONFIG_DEFAULTS = dict(
     # list, e.g. prolific_allowed_devices='computer'.
     prolific_allowed_devices=['phone', 'tablet', 'computer', 'unknown'],
 
+    # THE DEVICE LOCK AFTER CONSENT (core/devicelock.py, 2026-12-06). The entry
+    # check above stops an excluded device at the door and, by design, never
+    # touches a participant once consent is submitted. With this on, a device
+    # the allow-list excludes that turns up AFTER consent (the study link
+    # reopened on a phone, say) gets a "Please continue on the device you
+    # started on" overlay page instead of the study page, GET and POST; nothing
+    # is ended or screened out, and the allowed device continues at once.
+    # SHIPPED ON because it only acts through the allow-list: with all four
+    # types allowed (the default above) it never blocks anyone. Read with
+    # common.flag, so a session created before this key runs without it.
+    # See .claude/reference/entry_and_identity.md, "The device lock after consent".
+    prolific_device_lock=True,
+
     # WHERE A SCREENED-OUT PARTICIPANT IS SENT: a Prolific completion URL
     # carrying `prolific_device_code`, built by
     # common.prolific_screenout_return_url from that ONE key. There is no
@@ -1158,6 +1173,8 @@ PARTICIPANT_FIELDS = [
     'screenout_active',     # entry device gate removed them before consent
     'screenout_cleared',    # a screen-out was LIFTED (they switched device)
     'consent_submitted',    # the consent page was submitted (the gate's boundary)
+    'device_lock_switched',     # device lock: the browser changed after consent
+    'device_lock_block_count',  # device lock: requests answered with the overlay
     'build_sha',            # build provenance: the commit this participant ARRIVED on ('' = never arrived)
     'build_number',         # build provenance: that build's number (None = never arrived)
     # --- BOT DETECTION (family `bot_`; honeypots keep the `honeypot_*_failed`
@@ -1247,6 +1264,13 @@ PARTICIPANT_FIELDS = [
 #   or not). The device gate's boundary: past it the check never applies again.
 #   A durable fact rather than a page index, because indices move when the page
 #   sequence does and the gate must answer on requests for any page.
+# - device_lock_switched / device_lock_block_count: the DEVICE LOCK AFTER
+#   CONSENT (core/devicelock.py). Seeded False / 0. device_lock_switched is True
+#   once a usable User-Agent after consent differed from the first usable one
+#   (the log is participant_extra['device_lock_log']); device_lock_block_count
+#   counts page requests answered with the "continue on the device you started
+#   on" overlay. Neither is a removal: exit_code and the screenout_* fields are
+#   never touched by the lock.
 # - honeypot_welcome_failed: welcome decoy verdict. Init 0; set to the
 #   distinctive 1 ONLY when the decoy is engaged. 0 means "clean OR never
 #   reached", NOT "confirmed human" — cross-check exit_code.

@@ -12,7 +12,12 @@ channel and one blocking overlay").
      backdrop), a hostile title is shown as TEXT (no element injected), the page
      behind stops scrolling, and BlockOv.hide removes it and the lock;
   2  the 'excluded' variant keeps the takeover's red backdrop;
-  3  lockScroll: false keeps the page's scrollbar class off.
+  3  lockScroll: false keeps the page's scrollbar class off;
+  4  THE DEVICE-LOCK PAGE (core/devicelock.py) as a phone gets it after
+     consenting on a computer, with JAVASCRIPT DISABLED, at 390x844 and on a
+     short 320x568 phone: the server-rendered overlay is visible and covers the
+     viewport, its title and copy are readable, the box stays reachable (inside
+     the viewport, or the overlay scrolls to it), and the page carries no form.
 
 Screenshots: _ai/screenshots/blockov/ (gitignored).
 
@@ -21,6 +26,7 @@ Run (needs Playwright, requests and oTree):
 Exit 0 = all checks passed.
 """
 import os
+import re
 import sys
 
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +37,7 @@ SHOTS = os.environ.get('BLOCKOV_SHOTS') or os.path.join(REPO_ROOT, '_ai', 'scree
 os.makedirs(SHOTS, exist_ok=True)
 os.environ.setdefault('SCREEN_LOCK_SHOTS', SHOTS)
 
+import requests  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 from screen_lock_test import Server, _failures, api_session, check, participant_codes, section  # noqa: E402
@@ -115,6 +122,61 @@ def scenario_variants(browser, url):
     ctx.close()
 
 
+PHONE_UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 '
+            '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1')
+DESKTOP_UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36')
+
+
+def past_consent(server, code):
+    """Consent on a computer without JavaScript (requests); return the URL of
+    the first page after consent."""
+    s = requests.Session()
+    s.headers['User-Agent'] = DESKTOP_UA
+    r = s.get(f'{server.base}/InitializeParticipant/{code}', timeout=30)
+    for _ in range(10):
+        m = re.search(r'/p/[^/]+/[^/]+/([^/]+)/\d+', r.url)
+        page = m.group(1) if m else None
+        if page not in ('startpage', 'welcome'):
+            return r.url
+        data = {'consent': 'True', 'is_mobile': '', 'device_info_json': '',
+                'participant_id_url': ''} if page == 'welcome' else {}
+        r = s.post(r.url, data=data, timeout=30)
+    raise RuntimeError(f'never got past consent ({r.url})')
+
+
+def scenario_device_page(browser, url, label, vp):
+    section(f'4. the device-lock page, JavaScript OFF, phone {label}')
+    ctx = browser.new_context(viewport=vp, user_agent=PHONE_UA, java_script_enabled=False,
+                              is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    page.goto(url)
+    page.wait_for_load_state('load')
+    m = page.evaluate(MEASURE, 'blockov-device')
+    if not check(m is not None, f'{label}: the server-rendered overlay is on the page'):
+        ctx.close()
+        return
+    check(m['position'] == 'fixed' and m['display'] == 'flex',
+          f"{label}: visible without JavaScript ({m['position']}, {m['display']})")
+    check(abs(m['x']) < 1 and abs(m['y']) < 1 and abs(m['w'] - m['vw']) < 1 and abs(m['h'] - m['vh']) < 1,
+          f"{label}: covers the viewport ({m['w']}x{m['h']} vs {m['vw']}x{m['vh']})")
+    check(m['title'] == 'Please continue on the device you started on', f"{label}: the title ({m['title']!r})")
+    check(m['edge'] == AMBER, f"{label}: the device variant ({m['edge']})")
+    bx = m['box']
+    reach = page.evaluate("""() => { const o = document.getElementById('blockov-device');
+        return {sh: o.scrollHeight, ch: o.clientHeight}; }""")
+    check(bx['l'] >= 0 and bx['r'] <= m['vw'] and (bx['b'] <= m['vh'] or reach['sh'] > reach['ch']),
+          f"{label}: the box is inside the viewport or the overlay scrolls to it ({bx}, {reach})")
+    check(bx['w'] <= m['vw'] - 16, f"{label}: the box keeps a margin from the screen edge (w {bx['w']})")
+    body = page.inner_text('body')
+    check('This study does not work on a phone. Your place is kept.' in body
+          and 'open the study again on the device you started on' in body,
+          f'{label}: the copy is readable')
+    check(page.locator('form').count() == 0, f'{label}: no form on the page')
+    page.screenshot(path=os.path.join(SHOTS, f'device_lock_page_{label}.png'))
+    ctx.close()
+
+
 def main():
     server = Server()
     try:
@@ -127,6 +189,10 @@ def main():
             scenario_show(browser, url, '1280x720', {'width': 1280, 'height': 720})
             scenario_show(browser, url, '390x844', {'width': 390, 'height': 844})
             scenario_variants(browser, url)
+            locked = api_session(server, 'test', 1, prolific_allowed_devices=['computer'])
+            lurl = past_consent(server, participant_codes(server, locked)[0])
+            scenario_device_page(browser, lurl, '390x844', {'width': 390, 'height': 844})
+            scenario_device_page(browser, lurl, '320x568', {'width': 320, 'height': 568})
             browser.close()
     finally:
         server.destroy()
