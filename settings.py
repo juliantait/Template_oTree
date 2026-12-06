@@ -526,7 +526,7 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # agreement's statement list (base.css, instructions.css). See
 # .claude/decisions/styling_and_ui.md.
 # 31 -> 32 on 2026-12-06: quiz.css .quiz-wrong, the line under a wrongly
-# answered item (the quiz_show_wrong tester switch). See
+# answered item (the quiz_show_wrong tester switch), and a comment in slider.css. See
 # .claude/decisions/quiz_and_instructions.md.
 STATIC_VERSION = '32'
 

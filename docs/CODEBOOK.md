@@ -864,6 +864,21 @@ Spare inventory:
 3. **Add a rename-before-launch todo** so that, for the *next* clean study, the
    column is renamed to its real name in one deliberate migration (never during a
    live study).
+4. **A spare may become a radio question with no reset.** A spare
+   `LongStringField` can be redefined in the model as a `StringField` with
+   `choices` and `widget=widgets.RadioSelect` (a `LongStringField` cannot take
+   choices), under the SAME name, and used as a form field (a late quiz item, a
+   late question). oTree never compares the model's column types with the
+   database: on boot it only creates tables that are missing, so the existing
+   TEXT column stays and stores the chosen option's text unchanged. Replace the
+   spare's line in the model, do not add a second definition. This holds for
+   text into text only; a number or a yes/no goes in as text and is converted at
+   analysis. Before deploying it over live data, run
+   `scripts/predeploy_check.sh` on a copy of the live database (on Postgres, a
+   walk against a copy, `docs/postgres_assumptions.md`). Rows collected before
+   the date in the log are blank in that column. (From the Experts study,
+   2026-12-06: checked on Postgres 16 against a schema built by the previous
+   build; the column stayed TEXT and the answer was stored.)
 
 ### Repurpose log
 
