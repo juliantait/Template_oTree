@@ -6,6 +6,48 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## Tester switches are one registry, each a reminder waived by its own ALLOW_* variable — 2026-12-06
+
+`settings.TESTER_SWITCHES` lists the session-config keys testers may set in a
+real, production-mode run and a real launch must not carry by accident: the key,
+its launch value, its `ALLOW_*` waiver, the "MUST BE" text and the waiver line.
+`_prelaunch_problems` fails any config whose effective value differs from the
+launch value; the exact `ALLOW_<X>=1` in the launch environment takes it out and
+prints the waiver line instead (`_tester_waiver_lines`, shared by the boot banner
+and `scripts/prelaunch_check.py`). The bot-detection disarm is the first entry;
+`_allow_disarmed_bot_detection`, `_disarmed_bot_configs` and `_disarmed_waiver_line`
+stay as thin views of it. Ported from the Experts study, where five such
+reminders had grown as five hand-copied blocks.
+
+- **Why one list.** Each hand-copied block is a chance for one switch to be
+  checked against the wrong default, or waived by the wrong variable, with
+  nothing to notice. A fork adds its own test-phase switch as one entry and gets
+  the guard, the waiver and the record line with no other change.
+- **Why a reminder and not a ban.** These switches exist to be used in study
+  mode (testers on the production server), so DEBUG cannot gate them the way it
+  gates `quiz_verify=False`. Unwaivable would make the test phase impossible;
+  advisory would let a forgotten one reach real participants.
+- **Why an env variable, not a config key.** The waiver must read as a decision
+  in the launch record, not as a value somebody left set. Only `'1'` waives.
+- **Every config is checked**, not only the one the room is bound to (the
+  Experts version checked the room config): the template has no room-config
+  variable, and a config holding a testing value is a testing config whichever
+  room serves it.
+- **What does not belong.** A study-design choice a real launch may make on
+  purpose (`screen_lock=False`, `pilot_feedback=True` for a pilot) is not a
+  tester switch; listing it would make every such launch need a waiver.
+- **The shipped default must be the launch value**, so the template as shipped
+  never trips its own reminder.
+
+**Enforced:** `scripts/tests/tester_switches_test.py` (registry shape, shipped
+default = launch value, per switch: fail / exact waiver / other values waive
+nothing / other switches' waivers do not count, a fork-added entry, and the real
+`prelaunch_check.py` in a child process). Mutation-checked 2026-12-06: accepting
+any non-empty waiver value and dropping the registry from `_prelaunch_problems`
+each turn it red. `bot_detection_test.py` §7 still pins the disarm case.
+
+---
+
 ## The lab block is the oTree Lab Launcher's current block, pasted verbatim — 2026-11-18
 
 `settings.py` carried the old **CREED** lab block (marker `# === CREED lab support

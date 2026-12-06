@@ -56,6 +56,22 @@ Every participant field, exit code, stage timestamp and future-proofing spare
 column is documented in **`docs/CODEBOOK.md`** (including the repurpose convention for
 spares: never rename in place).
 
+### Tester switches (`settings.TESTER_SWITCHES`)
+
+Some keys exist for testers in a real, production-mode run, where DEBUG cannot
+catch them: `bot_detection_armed=False` (AI testers are not ejected) and
+`quiz_show_wrong=True` (a failed quiz attempt marks each wrong item "This answer
+is not correct."; the right answer is never shown; off in every shipped config)
+are the shipped ones. Each is listed once in `settings.TESTER_SWITCHES` with its launch
+value and an `ALLOW_*` waiver. The pre-launch check fails while any config holds a
+testing value; `ALLOW_<X>=1` in the launch environment waives it and prints a
+waiver line, so the record says it was on purpose. To add a study's own
+test-phase switch: a key in `SESSION_CONFIG_DEFAULTS` at its launch value, read at
+the point of use through `common.cfg` (a frozen session then reads the launch
+value), and one entry in the registry. Design choices a real launch may make
+(`screen_lock=False`, `pilot_feedback`) are not tester switches. Why:
+`.claude/decisions/settings_and_parameters.md`, "Tester switches are one registry".
+
 ### The screen lock (`screen_lock`, ON by default)
 
 Participant pages feel like a screen, not a website: no selecting text outside

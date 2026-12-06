@@ -39,6 +39,21 @@ stylesheet or its `renderRow`**, which the monitor preview is literally rendered
 by. Nothing fails if you don't — the site simply goes on showing an older study,
 which is exactly how the hand-written snapshots it replaced went stale.
 
+## A read-out that changes size gets a fixed line height
+
+A read-out whose text changes size when the participant acts (an em-dash that
+becomes a number, a value in a larger font once set, a sentence that grows) gets
+**one fixed line height for every state**, and, when the text itself grows, room
+for its longest version (an invisible sizer or a `min-height`). Otherwise placing
+a slider or picking an option pushes everything below it down a few pixels:
+nothing errors, the page just jumps under the participant's hand. Measure it:
+the box of the read-out and of what follows it must be identical before and after
+the change, at a phone width too (a value sharing a row with other controls on a
+phone is where it shows). The shipped slider holds this with `line-height: 1` on
+`.slider-value` (slider.css), the dash and the number in the same font size. From
+the Experts study (2026-12-06), where a phone slider value moved its read-out
+4.6px down when placed.
+
 ## Template HTML Layout
 The file [`_static/global/html/template.html`](../../_static/global/html/template.html) serves as the core visual template for most experimental pages. It is located in the `_static/global/html/` directory of your project. This template demonstrates and defines how all of the pre-defined CSS sections will look and behave, providing a live preview of your main screen layout.
 

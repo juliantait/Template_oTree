@@ -20,6 +20,12 @@
                         {% if field.name != 'redoinstructions' and field.name != 'telemetry_quiz' %}
                             <p>{{ field.label }}</p>
                             {{ field }}
+                            {# quiz_show_wrong (a tester switch, off for a real
+                               study): after a failed attempt, a line under each
+                               wrongly answered item; the right answer is never
+                               shown. A <div>, never a <p>: quiz.css numbers the
+                               <p>s as questions. #}
+                            {% if field.name in wrong_fields %}<div class="quiz-wrong" role="note">This answer is not correct.</div>{% endif %}
                         {% endif %}
                     {% endfor %}
                     <input type="hidden" name="redoinstructions" id="redoinstructions">

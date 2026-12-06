@@ -6,6 +6,24 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## A spare text column may be redefined as a radio StringField with no reset — 2026-12-06
+
+Repurpose rule 4 in `docs/CODEBOOK.md`: a spare `LongStringField` can become a
+`StringField` with `choices` (a radio question) under the same name, without a
+database reset, because oTree never compares model column types with the
+database (it only creates missing tables) and the existing TEXT column stores the
+option text unchanged. So in a fork, a spare whose model type differs from its
+column type is deliberate, not drift to "fix" by a reset or a rename. Text into
+text only; anything else is stored as text and converted at analysis. From the
+Experts study, checked there on Postgres 16 against a schema built by the
+previous build.
+
+**Enforced:** nothing in this repository (the template ships no repurposed
+spare). The pre-deploy check on a copy of the live database is the check a fork
+runs before deploying one.
+
+---
+
 ## The Download data result screen is a tick list, and the button is set up in code, 2026-11-05
 
 **After using it for real, Julian asked for a confirmation you can scan:** "Data saved",

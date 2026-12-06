@@ -144,7 +144,9 @@ on an **A/B split**, and every piece below is placed to keep that split coherent
   recruitment and regardless of DEBUG. It is deliberately waivable by an explicit
   `ALLOW_DISARMED_BOT_DETECTION=1`, which turns the failure into a printed,
   acknowledged waiver line (`_disarmed_waiver_line`, shared by the banner and the
-  script). *Rejected:* softening to an advisory (a forgotten disarm would ship a
+  script). Since 2026-12-06 this is the first entry of the tester-switch registry
+  (`settings.TESTER_SWITCHES`; settings_and_parameters.md, "Tester switches are one
+  registry"), and the three helper names are views of it. *Rejected:* softening to an advisory (a forgotten disarm would ship a
   wide-open study) and hardening to unskippable (a disarmed study-mode bot run
   must be possible on purpose). Enforced: `bot_detection_test.py` §7 pins all
   three cases.

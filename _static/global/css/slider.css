@@ -43,6 +43,10 @@
     justify-content: center;
     gap: .4em;
 }
+/* line-height: 1, and the same font size for the dash and the number, keep
+   the readout ONE height whether set or not, so placing the slider moves
+   nothing below it (.claude/reference/styling.md, "A read-out that changes
+   size gets a fixed line height"). Do not size the unset state differently. */
 .slider-value {
     font-size: clamp(30px, 4vw, 44px);
     font-weight: 700;
