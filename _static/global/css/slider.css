@@ -11,7 +11,9 @@
    shipped task that value IS the payoff they are paid. This lifts the GOOD
    behaviours of exp_pilots' bet slider WITHOUT its two-step gating or its
    clamped/blocked half — one clean slider that picks a value:
-     * a touch-sized hit area and a thick, legible track;
+     * a touch-sized hit area and a thick, legible track (on a touch screen
+       slider_elicit.js places the value from the finger: iOS would otherwise
+       move the range only by its thumb, which is hidden until set);
      * NO STARTING VALUE and NO PRE-POSITIONED THUMB — the thumb is hidden until
        the participant moves it, so an untouched control never reads as an
        answer. Pre-positioning a thumb biases the response toward wherever it

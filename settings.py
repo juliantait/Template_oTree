@@ -533,7 +533,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 33 -> 34 on 2026-12-06: tab_monitor.js sends the page index with every focus
 # loss (a stale tab's report is not counted). See
 # .claude/decisions/screening_and_integrity.md.
-STATIC_VERSION = '34'
+# 34 -> 35 on 2026-12-06: slider_elicit.js places the value by touch (tap,
+# sideways drag; a vertical swipe scrolls). See
+# .claude/decisions/task_and_treatments.md.
+STATIC_VERSION = '35'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,

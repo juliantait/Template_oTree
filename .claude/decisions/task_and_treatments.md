@@ -9,6 +9,47 @@ in [`screening_and_integrity.md`](screening_and_integrity.md).
 
 ---
 
+## The slider is placed by touch on a phone — 2026-12-06
+
+Ported from the Experts study (commit f910904, 2026-12-04), only the part this
+template needs. Experts found two faults on a real iPhone (iOS 18.7, Safari):
+
+1. **iOS Safari moves a native range only by dragging its thumb**; a tap on the
+   line does nothing. With the thumb hidden until the first answer (the
+   no-starting-value design, `.is-unset`), an iPhone user had nothing to tap
+   and nothing visible to grab: a sending slider was never placed. **The
+   template has the same control** (`slider_elicit.js` + `.is-unset` hiding the
+   thumb), so it has the same fault on iOS. Not reproducible here (no iOS, and
+   Playwright's Linux WebKit was not installed); taken from the Experts device
+   finding, whose control is the same native range with the same hidden thumb.
+2. **The line was 25px wide at 390px** in Experts (word ends and the value in
+   one row). **Not this template's case:** `.slider-elicit` gives the line its
+   own full-width row; measured 286px at 390px. Experts' phone layout CSS was
+   therefore not ported.
+
+Measured here in Chromium with touch emulation (`slider_touch_browser_check.py`
+against the unchanged script): a tap already set the value (Chromium, unlike
+iOS, handles taps natively), sideways drags worked, but **an up/down swipe that
+started on the line set the value to where the finger landed** (25 became 85).
+
+**Port:** `slider_elicit.js` `touchSlider` places the value from the finger on
+touch screens: a tap sets the value under the finger, a sideways drag moves it
+and the page does not scroll, a mostly vertical swipe scrolls and sets nothing
+(direction decided on the first move). While a finger is on the line and 500 ms
+after, the browser's own range events are ignored. The value goes through the
+same path as a mouse move, with **no synthetic `input` event** (an untrusted
+event reads as script activity to detectors). Mouse and keyboard are unchanged;
+with no JavaScript the native control is unchanged. The finger-to-value mapping
+assumes the 30px thumb in base.css (`THUMB_PX`); change both together.
+
+**Enforced:** `scripts/tests/slider_touch_browser_check.py` (Chromium, touch
+emulation: tap, vertical swipe, sideways drag, the stored value, a desktop
+click; red on the swipe without the port). **Not enforced:** the iOS tap, which
+needs real iOS or WebKit (see Experts `tests/setup_webkit.sh` for a rootless
+WebKit install).
+
+---
+
 ## The server-side round clock: every game round is timed by default, the server holds the clock — 2026-12-03
 
 Ported from the Experts study's round clock (Julian, 2026-12-03: "a game round
