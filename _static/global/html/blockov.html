@@ -1,0 +1,22 @@
+{# THE BLOCKING OVERLAY, server-rendered: a tier 3 takeover (base.css ladder)
+   with the blockov skin (_static/global/css/blockov.css, linked from
+   css_bundle.html). The script twin, BlockOv.show in
+   _static/global/js/blockov.js, builds this same DOM.
+
+   Include with:
+     {% include '_static/global/html/blockov.html' with blockov_variant='device' & blockov_title='...' & blockov_text='...' %}
+   Optional: blockov_text2 (a second paragraph), blockov_id (default 'blockov').
+   Variants: 'excluded' (red), 'device' (amber edge), 'neutral' (blue edge).
+
+   Rendered VISIBLE, fixed over the whole window, with no close control, and it
+   needs no JavaScript. Text comes from the server; escaped anyway, because a
+   later caller may well pass something a participant influenced. #}
+<div class="popup popup--takeover blockov blockov--{{ blockov_variant|escape }} is-visible"
+     id="{% if is_defined('blockov_id') and blockov_id %}{{ blockov_id|escape }}{% else %}blockov{% endif %}"
+     role="alertdialog" aria-modal="true" aria-labelledby="blockov-title">
+  <div class="blockov__box">
+    <h2 class="blockov__title" id="blockov-title">{{ blockov_title|escape }}</h2>
+    <p class="blockov__text">{{ blockov_text|escape }}</p>
+    {% if is_defined('blockov_text2') and blockov_text2 %}<p class="blockov__text">{{ blockov_text2|escape }}</p>{% endif %}
+  </div>
+</div>

@@ -81,7 +81,7 @@ behaves as an untimed page.
 import json
 import time
 
-from core import common
+from core import common, livechannel
 from core.participant_tab_monitor import MonitoredPage
 
 STATE_VERSION = 1
@@ -256,23 +256,15 @@ def save(player, page_name, st):
     setattr(player, RELOADS_FIELD, int(st.get('reloads') or 0))
 
 
+# Which page a live message comes from: ONE implementation, in
+# core/livechannel.py (shared by every live message that carries page_index).
+# Kept under these names because the rest of this module reads them.
 def _page_index(player):
-    try:
-        return int(player.participant._index_in_pages)
-    except Exception:
-        return None
+    return livechannel.current_index(player)
 
 
 def _is_stale(player, data):
-    sent = data.get('page_index') if isinstance(data, dict) else None
-    if sent is None or sent == '':
-        return False
-    try:
-        sent = int(sent)
-    except (TypeError, ValueError):
-        return False
-    now = _page_index(player)
-    return now is not None and sent != now
+    return livechannel.is_stale(player, data)
 
 
 # ---------------------------------------------------------------------------

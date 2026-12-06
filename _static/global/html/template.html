@@ -410,6 +410,33 @@
                 </div>
             </div>
 
+            <!-- TIER 3, SECOND SKIN — THE BLOCKING OVERLAY (blockov.css /
+                 blockov.js / the server partial blockov.html). A takeover with a
+                 white message box: 'device' (amber edge, nothing has ended;
+                 the live instance is the device lock after consent,
+                 core/devicelock.py), 'neutral' (blue edge) and 'excluded'
+                 (red, the study has ended). The buttons call BlockOv.show via
+                 data-blockov-show; the "Close" inside is DEMONSTRATION ONLY. -->
+            <h3 class="section-title">Tier 3 — blocking overlay</h3>
+            <p class="section-text">A takeover that explains itself in a white
+               box: the participant must do something outside this page.
+               <button type="button" class="next-button ghost" data-blockov-show="device"
+                       data-blockov-title="Please continue on the device you started on"
+                       data-blockov-text="This study does not work on a phone. Your place is kept.">
+                   Device
+               </button>
+               <button type="button" class="next-button ghost" data-blockov-show="neutral"
+                       data-blockov-title="A plain notice"
+                       data-blockov-text="Blue edge, dark backdrop.">
+                   Neutral
+               </button>
+               <button type="button" class="next-button ghost" data-blockov-show="excluded"
+                       data-blockov-title="Your participation has ended"
+                       data-blockov-text="Red backdrop: the study has stopped for good.">
+                   Excluded
+               </button>
+            </p>
+
         </div>
 
         {% include '_static/global/html/logo_section.html' %}

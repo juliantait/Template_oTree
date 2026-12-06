@@ -1,0 +1,107 @@
+/* THE BLOCKING OVERLAY ("blockov"): ONE shared full-screen notice that stops
+   the page until its condition clears.
+
+   FAMILY: standalone, token-driven. Ported from the Experts study
+   (2026-12-03) and fitted onto this template's NOTIFICATION TIER LADDER
+   (base.css): it is a TIER 3 TAKEOVER. The tier supplies the behaviour and
+   the frame (fixed, full-bleed, blurred, above the page, display:none until
+   .is-visible) through `popup popup--takeover`; this file is only the SKIN —
+   the dark backdrop for the non-red variants and the white message box with
+   its coloured top edge. Markup is always
+
+       <div class="popup popup--takeover blockov blockov--<variant> is-visible" ...>
+         <div class="blockov__box">
+           <h2 class="blockov__title">…</h2>
+           <p class="blockov__text">…</p>
+         </div>
+       </div>
+
+   rendered by the server (_static/global/html/blockov.html) or built by
+   BlockOv.show() in _static/global/js/blockov.js (the same DOM). Linked from
+   css_bundle.html, so every participant page has it.
+
+   USED BY: the device lock after consent (core/devicelock.py, variant
+   'device'). Built to be reused by later integrity notices (a warn mode for an
+   AI side panel is the planned one); a new caller picks a variant, it does not
+   restyle.
+
+   VARIANTS, one structure:
+     .blockov--excluded  red backdrop (the takeover's own --danger): the study
+                         has ended for this participant
+     .blockov--device    dark backdrop, amber edge: "continue on the device you
+                         started on"; nothing has ended
+     .blockov--neutral   dark backdrop, accent-blue edge: a plain notice
+
+   NOT HERE, deliberately: the round clock's reload note. That is a tier-1
+   note with an OK button and already has its one implementation (.clock-note
+   in base.css, page_clock.js); the Experts original carried a second copy of it
+   in this component, which this port leaves out (two implementations of one
+   concept). And the tab monitor's own red overlay stays .tabmon-overlay: it
+   carries a countdown and owns the disqualification route.
+
+   A takeover NEVER has a close control (base.css ladder). BlockOv.show's
+   optional action button is for an action that does NOT dismiss — "reload the
+   page", say; anything that closes the notice makes it a modal (tier 2). */
+
+.blockov--device,
+.blockov--neutral {
+    background: rgba(16, 32, 52, 0.82);
+}
+/* Long text on a short phone must stay reachable: the frame scrolls itself. */
+.blockov { overflow-y: auto; }
+
+.blockov__box {
+    background: var(--card-bg, #fff);
+    color: var(--ink, #16202c);
+    border-radius: var(--r-md, 12px);
+    border-top: 6px solid var(--blockov-accent, var(--ink-mute, #71808f));
+    box-shadow: var(--shadow-lift, 0 14px 38px rgba(16, 32, 52, .12));
+    max-width: 520px;
+    width: 100%;
+    min-width: 0;
+    padding: 26px 28px;
+    text-align: left;
+}
+.blockov__title {
+    margin: 0 0 10px;
+    font-size: 1.3em;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--ink, #16202c);
+}
+.blockov__text {
+    margin: 0 0 10px;
+    line-height: 1.5;
+    color: var(--ink-soft, #4a5766);
+}
+.blockov__text:last-child { margin-bottom: 0; }
+.blockov__actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; }
+/* Its own class, not .next-button: global.js's Enter handler targets the first
+   .next-button, and an overlay's action must never become what Enter does. */
+.blockov__btn {
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    border-radius: var(--r-sm, 8px);
+    padding: 10px 18px;
+    background: var(--accent, #2f6feb);
+    color: #fff;
+    cursor: pointer;
+}
+.blockov__btn:hover { background: var(--accent-hover, #1f57c9); }
+
+.blockov--excluded .blockov__box { --blockov-accent: var(--danger, #c2384a); }
+/* Amber: a request, not an ending. The same amber family as the round timer's
+   low state (base.css .round-timer.is-low), darkened to read as an edge. */
+.blockov--device .blockov__box { --blockov-accent: #d98a00; }
+.blockov--neutral .blockov__box { --blockov-accent: var(--accent, #2f6feb); }
+
+/* The page behind an open overlay does not scroll (BlockOv.show adds this
+   unless the caller passes lockScroll: false, which keeps the page's scrollbar
+   so nothing underneath moves when the overlay opens). */
+html.blockov-open,
+html.blockov-open body { overflow: hidden; }
+
+/* The device-lock page (_static/global/html/device_lock_page.html) has nothing
+   behind the overlay: the plain page colour, no card. */
+body.blockov-page { margin: 0; background: var(--page-bg, #eef1f6); }

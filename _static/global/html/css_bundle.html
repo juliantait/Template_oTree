@@ -33,6 +33,9 @@
    the key existed (is_defined: missing means OFF, as in common.flag), gets
    nothing at all. Admin pages and the room's pages do not include this bundle.
 
+   ALSO HERE: the blocking overlay (blockov.css + blockov.js), after the tab
+   monitor's assets because it skins the takeover tier they define.
+
    Adding a stylesheet? Add it HERE, after base.css, so every page picks it up in
    one place — never as a stray <link> in one template. #}
 <link rel="stylesheet" href="{% static 'global/css/base.css' %}?v={{ C.STATIC_VERSION }}">
@@ -42,6 +45,14 @@
 <link rel="stylesheet" href="{% static 'global/css/quiz.css' %}?v={{ C.STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'global/css/demographics.css' %}?v={{ C.STATIC_VERSION }}">
 {% include '_static/global/html/tabmonitor_assets.html' %}
+{# THE BLOCKING OVERLAY (blockov, 2026-12-06): the shared tier-3 takeover skin
+   and its script twin (BlockOv.show). AFTER the tab-monitor assets, on
+   purpose: tabmonitor.css defines .popup--takeover (the tier's frame, red by
+   default) and blockov.css re-colours the backdrop of its non-red variants at
+   equal specificity, so it must load later. Unconditional: inert until a page
+   renders the partial or calls BlockOv.show. #}
+<link rel="stylesheet" href="{% static 'global/css/blockov.css' %}?v={{ C.STATIC_VERSION }}">
+<script src="{% static 'global/js/blockov.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% if is_defined('session.config.screen_lock') and session.config.screen_lock %}
 <script src="{% static 'global/js/screen_lock.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% endif %}

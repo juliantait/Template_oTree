@@ -30,7 +30,9 @@ THE FOUR PIECES TRAVEL TOGETHER — the partial wiring that caused the original
 gap is the failure mode this file exists to prevent:
 
   1. `live_method`  — the server-authoritative violation counter
-                      (common.focus_live_method / _outro);
+                      (common.focus_live_method / _outro), reached through
+                      the shared live channel (core/livechannel.py:
+                      registered message types are answered first);
   2. `js_vars`      — the client thresholds (common.monitor_js_vars / _outro;
                       {} when the module is off, and the client REQUIRES them
                       — no defaults fallback in the JS);
@@ -60,12 +62,35 @@ GOTCHAS, inherited from TaskPage's docstring and still true:
     `common.monitor_js_vars(player)` (or `_outro`) into it or that page's
     client monitor silently loses its config;
   * a page that defines its OWN live_method takes over the whole channel —
-    delegate non-own message types to the monitor's handler, as
-    `outro.results_live_method` does.
+    delegate non-own message types to `monitored_live_method` /
+    `outro_live_method` below (NOT to common.focus_live_method* directly, which
+    would skip the shared live channel), as `outro.results_live_method` does.
 """
 from otree.api import Page
 
-from core import common
+from core import common, livechannel
+
+
+def _with_livechannel(monitor_handler):
+    """The live method a monitored page actually binds: the SHARED LIVE
+    CHANNEL first (core/livechannel.py: message types other features register,
+    answered there and going no further), then the tab monitor's handler for
+    everything else, exactly as before. One wrapper for both phases, so a
+    registered type reaches the ejecting and the record-only pages alike."""
+    def live(player, data):
+        handled, reply = livechannel.dispatch(player, data)
+        if handled:
+            return reply
+        return monitor_handler(player, data)
+    live.__name__ = getattr(monitor_handler, '__name__', 'live')
+    return live
+
+
+# The two live methods the monitored bases bind (and that a page with its own
+# dispatcher, like outro.results_live_method, must DELEGATE to rather than to
+# common.focus_live_method* directly, or registered types never reach it).
+monitored_live_method = _with_livechannel(common.focus_live_method)
+outro_live_method = _with_livechannel(common.focus_live_method_outro)
 
 
 def unmonitored_js_vars(player):
@@ -96,7 +121,7 @@ class MonitoredPage(Page):
     # stroke, so the four pieces cannot be half-disarmed.
     monitored = True
 
-    live_method = staticmethod(common.focus_live_method)
+    live_method = staticmethod(monitored_live_method)
     js_vars = staticmethod(common.monitor_js_vars)
 
     def __init_subclass__(cls, **kwargs):
@@ -120,7 +145,7 @@ class OutroMonitoredPage(MonitoredPage):
     no overlay and no warning modal — the modal's threat would be a lie here.
     The full reasoning: common._apply_focus_loss."""
 
-    live_method = staticmethod(common.focus_live_method_outro)
+    live_method = staticmethod(outro_live_method)
     js_vars = staticmethod(common.monitor_js_vars_outro)
 
 

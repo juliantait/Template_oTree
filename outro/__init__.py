@@ -710,9 +710,11 @@ def results_live_method(player, data):
             return
     except Exception:
         pass  # measurement only: never block the participant
-    # Everything else on this channel is the monitor's. Record-only here, like
-    # the rest of the outro (the phase note at the top of this file).
-    return common.focus_live_method_outro(player, data)
+    # Everything else on this channel is the monitor's (and the shared live
+    # channel's, core/livechannel.py: outro_live_method dispatches registered
+    # types first). Record-only here, like the rest of the outro (the phase note
+    # at the top of this file).
+    return participant_tab_monitor.outro_live_method(player, data)
 
 
 class Results(participant_tab_monitor.OutroMonitoredPage):

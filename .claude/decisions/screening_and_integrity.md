@@ -6,6 +6,58 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## One shared live channel and one blocking overlay — 2026-12-06
+
+Ported from the Experts study (commit 648d5ea, 2026-12-03), where both were
+built as groundwork for an AI-side-panel warn mode; that warn mode is a later
+port, so these two pieces ship now with no AI-specific code in them.
+
+- **`core/livechannel.py`.** oTree gives a page one `live_method`; on every page
+  after the agreement it is the tab monitor's. A message type that belongs to
+  every monitored page now REGISTERS (`livechannel.register(type, handler)`)
+  instead of growing a branch in each live method: the monitored bases bind
+  `participant_tab_monitor.monitored_live_method` / `outro_live_method`, which
+  call `livechannel.dispatch` first and fall through to the monitor's handler
+  for everything else, and `outro.results_live_method` now delegates to
+  `outro_live_method` (not to `common.focus_live_method_outro` directly, which
+  would skip the channel). The monitor's own `focus_loss` and the clock's
+  `page_clock` cannot be registered (refused with a `ValueError`), and a raising
+  handler is swallowed so it can never take the monitor down with it.
+  **Not routed through it:** the round clock (`page_clock.TimedPage`) keeps its
+  per-class wrapper, because its handler needs the page class and a global
+  registry keyed on the type does not have it. It shares the page-index helpers
+  (`current_index`, `is_stale`) instead, so "which page is this message from"
+  has one implementation. *Rejected:* the Experts signature `handler(player,
+  data, page)`; this template's live methods are plain staticmethods with no
+  page class to pass.
+- **The blocking overlay (`blockov`) is a SKIN on tier 3 of the notification
+  ladder, not a fifth popup.** Experts built it as its own fixed component with
+  its own z-index; here the ladder already has "the study has stopped" (tier 3,
+  `popup--takeover`), so the markup is `popup popup--takeover blockov
+  blockov--<variant>` and `blockov.css` only adds the dark backdrop for the
+  `device` / `neutral` variants and the white message box with a coloured edge
+  (`excluded` keeps the takeover's red). Server partial
+  `_static/global/html/blockov.html` (renders visible, needs no JavaScript),
+  script twin `BlockOv.show/hide` (`blockov.js`, textContent only), both linked
+  from `css_bundle.html` after the tab-monitor assets (it overrides the
+  takeover's background at equal specificity, so order matters). Left out of the
+  port on purpose: Experts' `BlockOv.note`, because the round clock's reload
+  note already has its one implementation (`.clock-note`, `page_clock.js`). The
+  tab monitor's own red overlay stays `.tabmon-overlay` (it has a countdown and
+  owns the disqualification route). `BlockOv.show`'s optional action button is
+  for an action that does not dismiss (reload, say); a notice that can be closed
+  is a tier-2 modal.
+
+**Enforced:** `scripts/tests/live_channel_test.py` (a registered type answered
+over a real monitored page's socket with the monitor still counting behind it, a
+raising handler, the outro and Results' dispatcher, reserved types, `is_stale`,
+the partial's escaping and the asset links; red with the dispatch removed);
+`scripts/tests/blockov_render_check.py` (measured in Chromium at 1280x720 and
+390x844; red with `blockov.css` emptied); `task_page_test.py` §1 pins the bound
+live methods by identity.
+
+---
+
 ## DOT-BI keeps its place while the image loads — 2026-12-02
 
 Julian: "make the DOT-BI appear with a placeholder of the same size ... so it

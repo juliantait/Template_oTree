@@ -2118,7 +2118,9 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
                       and the participant cannot carry on from here. IMPLEMENTED
                       BY .tabmon-overlay (tabmonitor.css, the red away-overlay),
                       which predates this ladder; popup--takeover is its alias
-                      there, so tier 3 is catalogued, not rebuilt.
+                      there, so tier 3 is catalogued, not rebuilt. Second skin:
+                      the blocking overlay (blockov.css), a takeover with a
+                      white message box (the device lock after consent).
 
    HOW A TIER IS CHOSEN AT THE CALL SITE — the one-line test:
      in flow beside a control            → anchored

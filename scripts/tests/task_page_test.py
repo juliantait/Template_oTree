@@ -91,14 +91,14 @@ def main_test():
         # the shared implementation (and section 3 proves the delegation end to
         # end), not identity of the outer function.
         if cls is main.GameStart:
-            check(getattr(cls.live_method, '_page_clock_inner', None) is common.focus_live_method,
-                  'GameStart.live_method DELEGATES to common.focus_live_method (clock wrapper)')
+            check(getattr(cls.live_method, '_page_clock_inner', None) is participant_tab_monitor.monitored_live_method,
+                  'GameStart.live_method DELEGATES to the monitored live method (clock wrapper)')
             check(getattr(cls.js_vars, '_page_clock_inner', None) is common.monitor_js_vars,
                   'GameStart.js_vars SPREADS common.monitor_js_vars (clock wrapper)')
             continue
-        check(cls.live_method is common.focus_live_method,
-              f'{cls.__name__}.live_method IS common.focus_live_method '
-              f'(the ejecting handler, one implementation)')
+        check(cls.live_method is participant_tab_monitor.monitored_live_method,
+              f'{cls.__name__}.live_method IS participant_tab_monitor.monitored_live_method '
+              f'(live channel, then the ejecting handler; one implementation)')
         # THE QUIZ IS THE ONE SANCTIONED EXCEPTION: it defines its OWN js_vars to
         # add the behaviour-capture TELEMETRY_CONFIG, and the four-pieces rule
         # says such a page must SPREAD common.monitor_js_vars rather than replace
@@ -129,13 +129,13 @@ def main_test():
     for cls in (outro.Ended, outro.Demographics, outro.Feedback):
         check(issubclass(cls, participant_tab_monitor.OutroMonitoredPage),
               f'outro.{cls.__name__} subclasses OutroMonitoredPage')
-        check(cls.live_method is common.focus_live_method_outro,
+        check(cls.live_method is participant_tab_monitor.outro_live_method,
               f'{cls.__name__}.live_method IS the record-only handler')
         check(cls.js_vars is common.monitor_js_vars_outro,
               f'{cls.__name__}.js_vars IS the record-only js_vars '
               f'(ejects: false reaches the client)')
     # Results overrides the channel — legitimately, because it DELEGATES.
-    check(outro.Results.live_method is not common.focus_live_method_outro
+    check(outro.Results.live_method is not participant_tab_monitor.outro_live_method
           and outro.Results.live_method is not None,
           'Results carries its own live_method (the click+monitor dispatcher)'
           ' — delegation proven in section 4')
@@ -144,7 +144,7 @@ def main_test():
     class NextStudysPage(main.TaskPage):
         template_name = 'main/game.html'
 
-    check(NextStudysPage.live_method is common.focus_live_method
+    check(NextStudysPage.live_method is participant_tab_monitor.monitored_live_method
           and NextStudysPage.js_vars is common.monitor_js_vars
           and NextStudysPage.is_displayed is main.task_page_visible,
           'a subclass with an EMPTY body carries the full wiring — forgetting '
@@ -303,7 +303,7 @@ def main_test():
           'an EXPLICIT live_method override still unbinds (the original escape)')
     class Forgot(main.TaskPage):
         pass
-    check(Forgot.live_method is common.focus_live_method,
+    check(Forgot.live_method is participant_tab_monitor.monitored_live_method,
           '…and mere omission does NOT unbind — it inherits, which is the '
           'gotcha the docstrings warn about')
 

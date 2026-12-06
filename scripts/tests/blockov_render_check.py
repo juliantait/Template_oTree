@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""THE BLOCKING OVERLAY in a real browser, MEASURED: real prodserver, real
+Chromium (_static/global/css/blockov.css, _static/global/js/blockov.js; the
+decision is in .claude/decisions/screening_and_integrity.md, "One shared live
+channel and one blocking overlay").
+
+  1  BlockOv.show on a REAL participant page (the consent page), at 1280x720
+     and 390x844: the overlay is fixed and covers the whole viewport exactly,
+     the page underneath is not reachable at the centre (elementFromPoint), the
+     white box sits wholly inside the viewport, the variant's edge colour is the
+     one the stylesheet promises (device = amber, not the takeover's red
+     backdrop), a hostile title is shown as TEXT (no element injected), the page
+     behind stops scrolling, and BlockOv.hide removes it and the lock;
+  2  the 'excluded' variant keeps the takeover's red backdrop;
+  3  lockScroll: false keeps the page's scrollbar class off.
+
+Screenshots: _ai/screenshots/blockov/ (gitignored).
+
+Run (needs Playwright, requests and oTree):
+    python scripts/tests/blockov_render_check.py
+Exit 0 = all checks passed.
+"""
+import os
+import sys
+
+_TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _TESTS_DIR)
+from _repo import REPO_ROOT  # noqa: E402
+
+SHOTS = os.environ.get('BLOCKOV_SHOTS') or os.path.join(REPO_ROOT, '_ai', 'screenshots', 'blockov')
+os.makedirs(SHOTS, exist_ok=True)
+os.environ.setdefault('SCREEN_LOCK_SHOTS', SHOTS)
+
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+from screen_lock_test import Server, _failures, api_session, check, participant_codes, section  # noqa: E402
+
+HOSTILE = '<img id="injected" src="x" onerror="window.__pwned=1">Hi'
+AMBER = 'rgb(217, 138, 0)'
+RED = 'rgb(194, 56, 74)'
+
+MEASURE = """(id) => {
+  const ov = document.getElementById(id);
+  if (!ov) return null;
+  const r = ov.getBoundingClientRect();
+  const box = ov.querySelector('.blockov__box');
+  const b = box.getBoundingClientRect();
+  const cs = getComputedStyle(ov);
+  const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return {
+    x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+    position: cs.position, display: cs.display, bg: cs.backgroundColor,
+    z: parseInt(cs.zIndex, 10),
+    edge: getComputedStyle(box).borderTopColor,
+    box: {l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width},
+    centreInside: !!(at && ov.contains(at)),
+    title: ov.querySelector('.blockov__title').textContent,
+    injected: !!document.getElementById('injected') || !!window.__pwned,
+    locked: document.documentElement.classList.contains('blockov-open'),
+    htmlOverflow: getComputedStyle(document.documentElement).overflow,
+  };
+}"""
+
+
+def scenario_show(browser, url, label, vp):
+    section(f'1. BlockOv.show on the consent page at {label}')
+    ctx = browser.new_context(viewport=vp)
+    page = ctx.new_page()
+    page.goto(url)
+    page.wait_for_load_state('load')
+    check(page.evaluate('typeof window.BlockOv') == 'object', f'{label}: BlockOv is loaded on a participant page')
+    page.evaluate("""(t) => BlockOv.show({variant: 'device', id: 'blockov-t', title: t,
+                       text: 'This study does not work on a phone. Your place is kept.',
+                       text2: 'Close this page and open the study again on the device you started on.'})""",
+                  HOSTILE)
+    page.wait_for_timeout(100)
+    m = page.evaluate(MEASURE, 'blockov-t')
+    if not check(m is not None, f'{label}: the overlay is in the DOM'):
+        ctx.close()
+        return
+    check(m['position'] == 'fixed' and m['display'] == 'flex', f"{label}: fixed and shown ({m['position']}, {m['display']})")
+    check(abs(m['x']) < 1 and abs(m['y']) < 1 and abs(m['w'] - m['vw']) < 1 and abs(m['h'] - m['vh']) < 1,
+          f"{label}: covers the viewport exactly ({m['x']},{m['y']} {m['w']}x{m['h']} vs {m['vw']}x{m['vh']})")
+    check(m['centreInside'], f'{label}: the page underneath is not reachable at the centre')
+    check(m['z'] >= 9000, f"{label}: above the page (z-index {m['z']})")
+    bx = m['box']
+    check(bx['l'] >= 0 and bx['t'] >= 0 and bx['r'] <= m['vw'] and bx['b'] <= m['vh'],
+          f"{label}: the message box is wholly inside the viewport ({bx})")
+    check(m['edge'] == AMBER, f"{label}: the device edge is amber ({m['edge']})")
+    check(m['bg'] != RED, f"{label}: the device backdrop is NOT the takeover's red ({m['bg']})")
+    check(m['title'] == HOSTILE and not m['injected'],
+          f'{label}: a hostile title is shown as text, no element injected')
+    check(m['locked'] and m['htmlOverflow'] == 'hidden', f"{label}: the page behind stops scrolling ({m['htmlOverflow']})")
+    page.screenshot(path=os.path.join(SHOTS, f'blockov_device_{label}.png'))
+    page.evaluate("BlockOv.hide('blockov-t')")
+    gone = page.evaluate("[!!document.getElementById('blockov-t'), document.documentElement.classList.contains('blockov-open')]")
+    check(gone == [False, False], f'{label}: BlockOv.hide removes the overlay and the scroll lock ({gone})')
+    ctx.close()
+
+
+def scenario_variants(browser, url):
+    section('2-3. the excluded variant; lockScroll false')
+    ctx = browser.new_context(viewport={'width': 1280, 'height': 720})
+    page = ctx.new_page()
+    page.goto(url)
+    page.wait_for_load_state('load')
+    page.evaluate("BlockOv.show({variant: 'excluded', id: 'blockov-x', title: 'Ended', text: 'x'})")
+    m = page.evaluate(MEASURE, 'blockov-x')
+    check(m and m['bg'] == RED, f"excluded: the takeover's red backdrop ({m and m['bg']})")
+    page.evaluate("BlockOv.hide('blockov-x')")
+    page.evaluate("BlockOv.show({variant: 'neutral', id: 'blockov-n', title: 'N', text: 'x', lockScroll: false})")
+    m = page.evaluate(MEASURE, 'blockov-n')
+    check(m and not m['locked'], 'lockScroll false: the page keeps its scrolling')
+    check(m and m['edge'] == 'rgb(47, 111, 235)', f"neutral: the accent-blue edge ({m and m['edge']})")
+    ctx.close()
+
+
+def main():
+    server = Server()
+    try:
+        server.start()
+        sess = api_session(server, 'test', 1)
+        code = participant_codes(server, sess)[0]
+        url = f'{server.base}/InitializeParticipant/{code}'
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            scenario_show(browser, url, '1280x720', {'width': 1280, 'height': 720})
+            scenario_show(browser, url, '390x844', {'width': 390, 'height': 844})
+            scenario_variants(browser, url)
+            browser.close()
+    finally:
+        server.destroy()
+    print()
+    if _failures:
+        print(f'FAILED: {len(_failures)} check(s)')
+        for f in _failures:
+            print('  -', f)
+        sys.exit(1)
+    print(f'ALL CHECKS PASSED (screenshots in {SHOTS})')
+
+
+if __name__ == '__main__':
+    main()

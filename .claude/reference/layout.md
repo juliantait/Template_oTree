@@ -36,6 +36,7 @@ The project root holds the four oTree apps plus a small set of top-level items:
 | `core/dot_bi.py` | the dot-counting bot-detection challenge (with `_static/global/js/dot_bi.js`). |
 | `core/health.py` | the unauthenticated `/health` route a deploy gate reads. |
 | `core/otree_routes.py` | the one implementation that appends extra routes (dashboard, /health, Download data) to oTree's app. |
+| `core/livechannel.py` | the shared live channel: message types other features register on every monitored page's live socket (answered before the tab monitor), and the one page-index helper that tells a stale tab apart. |
 | `core/page_clock.py` | the server-side round clock: `TimedPage`, the time limit a reload cannot reset (with `_static/global/js/page_clock.js` and `_static/global/html/round_topbar.html`). |
 | `core/participant_tab_monitor.py` | the participant-side tab-monitor page bases and their boot guard. |
 | `README.md` `CLAUDE.md` `.claude/decisions/` `docs/conventions.md` `docs/CODEBOOK.md` | the five key documents (only the first two sit at the root): short human entry point, rules for agents (with the `.claude/reference/` topic index), decision record, design principles, data codebook. |

@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/prelaunch_check.py --stamp-assets. It records the sha256 of everything under _static/ against the settings.STATIC_VERSION that was current when the assets last changed, so the pre-launch check can fail when the files change and the cache-buster does not. Inert data: nothing at runtime reads it.",
-  "file_count": 46,
-  "static_sha256": "1ac5561a2701ded99c8a47c0230dbcad89b1d2a0f3f2f4939a73e066da66bc59",
-  "static_version": "31"
+  "file_count": 49,
+  "static_sha256": "6a44395a69e54648390723a5d3a3baf7a77792e5f375609df0927a2e4500d4e7",
+  "static_version": "32"
 }

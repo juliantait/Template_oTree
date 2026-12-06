@@ -6,6 +6,16 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The blocking overlay is a second skin on the takeover tier — 2026-12-06
+
+Cross-reference: the decision and its reasons are in
+[`screening_and_integrity.md`](screening_and_integrity.md), "One shared live
+channel and one blocking overlay". In short: `blockov.css` styles a tier-3
+`popup--takeover` (no new tier, no own z-index); specimen in `template.html`
+CARD 3.
+
+---
+
 ## The instructions header is the shared top bar: "Instructions" left, "Page N of M" right, 2026-12-03
 
 **What it is.** `intro/templates/instructing.html`'s header is a `.card-topbar` (base.css):

@@ -525,7 +525,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # (.card-topbar: "Instructions" left, "Page N of M" right) and the tab-monitor
 # agreement's statement list (base.css, instructions.css). See
 # .claude/decisions/styling_and_ui.md.
-STATIC_VERSION = '31'
+# 31 -> 32 on 2026-12-06: the shared blocking overlay (blockov.css, blockov.js,
+# blockov.html), linked from css_bundle.html, and its specimen in template.html.
+# See .claude/decisions/screening_and_integrity.md.
+STATIC_VERSION = '32'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
