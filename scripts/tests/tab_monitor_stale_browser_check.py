@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""STALE TABS, the browser half: tab_monitor.js really sends the page index it
+was rendered at (real prodserver, real Chromium). The server half is
+scripts/tests/tab_monitor_stale_test.py.
+
+  1  on a monitored intro page, a focus loss (the tab hidden past the
+     threshold) is reported over liveSend with `page_index` equal to the page's
+     TAB_MONITOR_CONFIG.page_index and to the index in the page's URL.
+
+Run (needs Playwright, requests and oTree):
+    python scripts/tests/tab_monitor_stale_browser_check.py
+Exit 0 = all checks passed.
+"""
+import os
+import re
+import sys
+
+_TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _TESTS_DIR)
+from _repo import REPO_ROOT  # noqa: E402,F401
+
+import requests  # noqa: E402
+from playwright.sync_api import sync_playwright  # noqa: E402
+
+from quiz_answers import CORRECT  # noqa: E402
+from screen_lock_test import Server, _failures, api_session, check, participant_codes, section  # noqa: E402
+
+DESKTOP_UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36')
+URL_RE = re.compile(r'/p/[^/]+/[^/]+/([^/]+)/(\d+)')
+
+
+def walk_to(server, code, target):
+    """Walk without JavaScript (requests) until `target` is the current page."""
+    s = requests.Session()
+    s.headers['User-Agent'] = DESKTOP_UA
+    r = s.get(f'{server.base}/InitializeParticipant/{code}', timeout=30)
+    for _ in range(40):
+        m = URL_RE.search(r.url)
+        page = m.group(1) if m else None
+        if page == target:
+            return r.url
+        data = {'welcome': {'consent': 'True', 'is_mobile': '', 'device_info_json': '',
+                            'participant_id_url': ''},
+                'quiz': dict(CORRECT)}.get(page, {})
+        r = s.post(r.url, data=data, timeout=30)
+    raise RuntimeError(f'never reached {target} ({r.url})')
+
+
+HIDE_AND_CAPTURE = """() => {
+  window.__sent = [];
+  window.liveSend = function (m) { window.__sent.push(m); };
+  Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+  document.dispatchEvent(new Event('visibilitychange'));
+}"""
+
+
+def main():
+    server = Server()
+    try:
+        server.start()
+        sess = api_session(server, 'test', 1, tab_monitor=True, tab_monitor_threshold_ms=400,
+                           tab_monitor_overlay_delay_ms=100, tab_monitor_max_violations=9)
+        code = participant_codes(server, sess)[0]
+        url = walk_to(server, code, 'instructing')
+        url_index = int(URL_RE.search(url).group(2))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            ctx = browser.new_context(viewport={'width': 1280, 'height': 800}, user_agent=DESKTOP_UA)
+            ctx.add_init_script("try { sessionStorage.setItem('tabMonitorAgreed', '1'); } catch (e) {}")
+            page = ctx.new_page()
+            section('1. a focus loss carries the page index')
+            page.goto(url)
+            page.wait_for_load_state('load')
+            cfg_index = page.evaluate('js_vars.TAB_MONITOR_CONFIG && js_vars.TAB_MONITOR_CONFIG.page_index')
+            check(cfg_index == url_index, f'TAB_MONITOR_CONFIG.page_index {cfg_index} == URL index {url_index}')
+            page.evaluate(HIDE_AND_CAPTURE)
+            page.wait_for_timeout(900)
+            sent = page.evaluate('window.__sent')
+            check(len(sent) == 1 and sent[0].get('type') == 'focus_loss',
+                  f'one focus loss reported ({sent})')
+            check(bool(sent) and sent[0].get('page_index') == cfg_index,
+                  f"the report carries page_index {sent[0].get('page_index') if sent else None} == {cfg_index}")
+            ctx.close()
+            browser.close()
+    finally:
+        server.destroy()
+    print()
+    if _failures:
+        print(f'FAILED: {len(_failures)} check(s)')
+        for f in _failures:
+            print('  -', f)
+        sys.exit(1)
+    print('ALL CHECKS PASSED')
+
+
+if __name__ == '__main__':
+    main()

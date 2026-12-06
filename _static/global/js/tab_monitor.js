@@ -109,6 +109,11 @@
             OVERLAY_DELAY_MS: cfg.overlay_delay_ms,
             // false = record-only phase (outro): count and report, no UI.
             EJECTS: !!cfg.ejects,
+            // The page index this tab was rendered at (common._monitor_js_vars).
+            // Sent with every focus loss: the server does not count a report
+            // from a STALE tab, one left on an earlier page
+            // (participant_tab_monitor.drop_stale). It sends no answer to it.
+            PAGE_INDEX: (typeof cfg.page_index === 'number') ? cfg.page_index : null,
         };
         if (!tabMonitorArmed() || window._tabmonStarted) return;
         window._tabmonStarted = true;
@@ -169,7 +174,8 @@
             if (typeof liveSend === 'function') {
                 try {
                     liveSend({ type: 'focus_loss', event_id: event_id, count: count,
-                               timestamp: Date.now(), page: window.location.pathname });
+                               timestamp: Date.now(), page: window.location.pathname,
+                               page_index: TAB_MONITOR.PAGE_INDEX });
                 } catch (e) {}
             }
             // The warning is EJECT-MODE ONLY: in the record-only phase its

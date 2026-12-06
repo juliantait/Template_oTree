@@ -6,6 +6,39 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## A stale tab's focus loss is not counted — 2026-12-06
+
+Ported from the Experts study (commit 648d5ea, `tabmonitor.drop_stale`). oTree
+routes a live message by page CLASS NAME only, so a tab left open on round 1's
+task page reached the participant's row on round 2's, and its focus losses
+counted, up to a disqualification. Such a loss is not a departure from the
+study at all: it fires when the participant leaves the OLD tab, usually to go
+back to the live one. `common._monitor_js_vars` now puts the page index into
+`TAB_MONITOR_CONFIG.page_index`, `tab_monitor.js` sends it with every focus
+loss, and `participant_tab_monitor.drop_stale` (in the one live-method wrapper
+both phases bind) drops a report naming another index before the counting core,
+logging it in `participant_extra['tab_monitor_stale']`.
+
+- **A report with no index counts as before** (a page served before the change,
+  still open): absence of evidence is not evidence of a stale tab.
+- **The stale tab is not told.** oTree answers live messages only to the sockets
+  of the participant's CURRENT page index, so a reply would land on the live tab.
+- **No switch.** Experts kept `tab_ignore_stale` (default on); here counting a
+  stale tab's report is a defect, not a design choice, and a switch only coherent
+  at one value is the knob CLAUDE.md warns about. *Rejected* for that reason.
+- **Placed in `participant_tab_monitor`, not in `common._apply_focus_loss`**, so
+  the counting core keeps one job and the stale check sits beside the live
+  channel dispatch that also reads the page index (`livechannel.is_stale`, the
+  same helper the round clock uses).
+
+**Enforced:** `scripts/tests/tab_monitor_stale_test.py` (real sockets, both
+phases, the no-index case, six stale reports over a threshold of 3; red with the
+drop removed: 9 checks), `scripts/tests/tab_monitor_stale_browser_check.py`
+(Chromium: the report really carries `page_index`; red with it removed from
+`tab_monitor.js`).
+
+---
+
 ## One shared live channel and one blocking overlay — 2026-12-06
 
 Ported from the Experts study (commit 648d5ea, 2026-12-03), where both were

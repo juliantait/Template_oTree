@@ -718,6 +718,19 @@ Nothing above replaces the raw columns. `tab_monitor_focus_loss_count`,
 `tab_monitor_flag` is derived from them in ONE place
 (`common.derive_tab_monitor_flag`).
 
+### `participant_extra['tab_monitor_stale']` — reports from a stale tab, not counted
+
+Added **2026-12-06** (`participant_tab_monitor.drop_stale`). oTree routes a live
+message by page class name only, so a tab left open on an earlier page of the
+same class (round 1's task page while the participant is on round 2's) reached
+the current row and its focus losses counted. Every report now carries the page
+index its tab was rendered at; a report naming ANOTHER index is **not counted**
+(in neither phase, so it can never disqualify) and is logged here instead:
+`{event_id, ts, page, sent_index, current_index}`, capped at 50, the first entry
+kept. `page` is the server's current page. A report with no index (a page served
+before this change, still open) is counted as before. Sessions run before
+2026-12-06 counted such reports; their counts may include a stale tab's.
+
 ### Passive focus trace (`main.Player.focus_trace_*`) — MEASUREMENT, not the tab monitor
 
 Added **2026-08-18**, ported net-new from `exp_pilots` (`focus_trace.js`). Two

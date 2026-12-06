@@ -37,7 +37,9 @@ left on an earlier page of the same class reaches the participant's CURRENT
 row. Pages put the index they were rendered at into js_vars and the browser
 sends it back as ``page_index``; ``is_stale`` compares it with where the
 participant is now. A message with no index (an old cached script) is never
-called stale. Used by page_clock (a stale tab cannot start a clock).
+called stale. Used by page_clock (a stale tab cannot start a clock) and by the
+tab monitor (a stale tab's focus loss is not counted,
+participant_tab_monitor.drop_stale).
 
 NEVER RAISES: a handler failure is swallowed and the message counts as handled
 (dropped), so a broken handler can never break the tab monitor behind it.

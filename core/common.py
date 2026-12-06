@@ -1551,11 +1551,17 @@ def _monitor_js_vars(player, ejects):
     config = player.session.config
     if not config.get('tab_monitor'):
         return {}
+    from core import livechannel
     return dict(TAB_MONITOR_CONFIG=dict(
         max_violations=int(cfg(config, 'tab_monitor_max_violations')),
         threshold_ms=int(cfg(config, 'tab_monitor_threshold_ms')),
         overlay_delay_ms=int(cfg(config, 'tab_monitor_overlay_delay_ms')),
         ejects=bool(ejects),
+        # The page index this page is rendered at. tab_monitor.js sends it back
+        # with every focus loss, so a report from a STALE tab (another index)
+        # is told apart and not counted (participant_tab_monitor.drop_stale).
+        # None when unreadable: the client then sends none, and none = counted.
+        page_index=livechannel.current_index(player),
     ))
 
 

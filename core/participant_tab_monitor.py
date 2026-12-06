@@ -80,9 +80,59 @@ def _with_livechannel(monitor_handler):
         handled, reply = livechannel.dispatch(player, data)
         if handled:
             return reply
+        if drop_stale(player, data):
+            return None
         return monitor_handler(player, data)
     live.__name__ = getattr(monitor_handler, '__name__', 'live')
     return live
+
+
+# ===========================================================================
+# STALE TABS (ported from the Experts study, 2026-12-03; tabmonitor.drop_stale)
+# ===========================================================================
+# oTree routes a live message by page CLASS NAME only (otree/live.py), so a tab
+# left open on an earlier page of the same class (round 1's GameStart while the
+# participant is on round 2's, or the intro's instructions page of the first
+# pass while they read it again) reaches the participant's CURRENT row, and its
+# focus losses COUNTED against them. A focus loss in such a tab is not even a
+# departure from the study: it fires when they leave the old tab, typically to
+# go BACK to the live one. tab_monitor.js now sends the page index the tab was
+# rendered at (TAB_MONITOR_CONFIG.page_index, from common._monitor_js_vars); a
+# report naming another index is NOT counted, in either phase, and is logged in
+# participant_extra['tab_monitor_stale'] (capped, first entry kept).
+#
+# THE STALE TAB IS NOT TOLD: oTree sends a live reply only to the sockets of the
+# participant's CURRENT page index (otree/live.py _live_send_back), so a reply
+# could not reach the stale tab and would land on the live one.
+# A report WITHOUT an index (a cached old script) is counted as before: absence
+# of evidence is not evidence of a stale tab.
+# No switch: counting a stale tab's report is a defect, not a design choice.
+
+STALE_LOG_KEY = 'tab_monitor_stale'
+_STALE_MAX = 50
+
+
+def drop_stale(player, data):
+    """True if this is a focus_loss from a stale tab: logged, not counted.
+    Never raises (False on any failure: the report is handled as before)."""
+    try:
+        if not isinstance(data, dict) or data.get('type') != 'focus_loss':
+            return False
+        if not livechannel.is_stale(player, data):
+            return False
+        part = player.participant
+        log = list(common.extra_get(part, STALE_LOG_KEY) or [])
+        log.append(dict(event_id=str(data.get('event_id') or '')[:40],
+                        ts=data.get('timestamp'),
+                        page=getattr(part, '_current_page_name', None) or '',
+                        sent_index=data.get('page_index'),
+                        current_index=livechannel.current_index(player)))
+        if len(log) > _STALE_MAX:
+            log = log[:1] + log[-(_STALE_MAX - 1):]
+        common.extra_set(part, STALE_LOG_KEY, log)
+        return True
+    except Exception:
+        return False
 
 
 # The two live methods the monitored bases bind (and that a page with its own
