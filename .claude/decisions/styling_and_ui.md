@@ -6,6 +6,31 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## A takeover opened through the ladder gets `.is-visible` — 2026-12-06
+
+"Preview the takeover" in `template.html` (CARD 3, since the ladder landed in
+1758cf5) never showed anything. Tier 3 is `.tabmon-overlay`'s rule block
+(`tabmonitor.css`), which is `display: none` until `.is-visible`, because the
+tab monitor's own JS shows it by that class. The ladder's generic opener
+(`global.js` `openPopupModal`) only cleared `hidden`, which is how tier 2
+works. So the panel stayed invisible, while the opener still disabled the
+page's Next buttons and trapped Tab inside it; its close button was invisible
+too, so the reference page was stuck until a reload. Any study opening a
+takeover with `data-popup-open` or `openPopupModal` would have hit the same.
+
+Fix: `openPopupModal` adds `.is-visible` for the takeover tier and
+`closePopupModal` removes it. *Rejected:* making `.popup--takeover[hidden]` the
+switch in CSS. That rule block is shared with `.tabmon-overlay`, and its
+decision says the values there are not to change (it owns the
+disqualification route).
+
+**Enforced:** `scripts/tests/popup_takeover_check.py` (the specimen cut verbatim
+from `template.html`, the real CSS and `global.js`, Chromium at 1280x720:
+shown, covering, not dismissed by Escape or the backdrop, closed by its button
+with Next re-enabled and focus restored; red before the fix).
+
+---
+
 ## The blocking overlay is a second skin on the takeover tier — 2026-12-06
 
 Cross-reference: the decision and its reasons are in

@@ -552,6 +552,12 @@
                 || tier === 'takeover';
             panel._popupOpener = opener || document.activeElement;
             panel.hidden = false;
+            // A TAKEOVER also needs `.is-visible`: tier 3 is `.tabmon-overlay`'s
+            // rule block (tabmonitor.css), display:none until that class is on.
+            // Clearing `hidden` alone left it invisible while the lines below
+            // still disabled Next and trapped Tab inside it (fixed 2026-12-06;
+            // scripts/tests/popup_takeover_check.py).
+            if (tier === 'takeover') { panel.classList.add('is-visible'); }
             setForwardControlsDisabled(true);
             panel._popupRelease = popupTrapFocus(panel);
             var f = popupFocusables(panel);
@@ -582,6 +588,7 @@
     function closePopupModal(panel) {
         try {
             panel.hidden = true;
+            if (popupTierOf(panel) === 'takeover') { panel.classList.remove('is-visible'); }
             if (panel._popupRelease) { panel._popupRelease(); panel._popupRelease = null; }
             if (panel._popupOnKey) {
                 document.removeEventListener('keydown', panel._popupOnKey);

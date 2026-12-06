@@ -557,7 +557,11 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 36 -> 37 on 2026-12-06: the device-lock overlay's way out (blockov.html gains
 # an optional one-button POST form; device_lock_page.html passes it). See
 # .claude/decisions/entry_and_identity.md.
-STATIC_VERSION = '37'
+# 37 -> 38 on 2026-12-06: global.js openPopupModal/closePopupModal toggle
+# `.is-visible` on a takeover, so a tier-3 popup opened through the ladder (the
+# "Preview the takeover" specimen) actually shows. See
+# .claude/decisions/styling_and_ui.md.
+STATIC_VERSION = '38'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
