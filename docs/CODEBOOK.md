@@ -63,7 +63,8 @@ Drop these rows before computing anything:
   participant's own input.
 - **Test-as-participant and debug rows.** Any live end-to-end walk done as a
   participant (pre-launch fuzzing, a click-through under DEBUG, a
-  `quiz_verify=False` clickthrough) leaves real-looking rows. Exclude the
+  `quiz_verify=False` clickthrough, a test phase with `quiz_show_wrong` on, so
+  failed attempts were told which items were wrong) leaves real-looking rows. Exclude the
   sessions and participants you created for testing before you analyse;
   cross-check `exit_code` and the session name against your launch record.
 

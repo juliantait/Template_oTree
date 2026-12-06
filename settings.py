@@ -525,7 +525,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # (.card-topbar: "Instructions" left, "Page N of M" right) and the tab-monitor
 # agreement's statement list (base.css, instructions.css). See
 # .claude/decisions/styling_and_ui.md.
-STATIC_VERSION = '31'
+# 31 -> 32 on 2026-12-06: quiz.css .quiz-wrong, the line under a wrongly
+# answered item (the quiz_show_wrong tester switch). See
+# .claude/decisions/quiz_and_instructions.md.
+STATIC_VERSION = '32'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -765,6 +768,18 @@ SESSION_CONFIG_DEFAULTS = dict(
     # (OTREE_PRODUCTION unset) — in production validation always runs, so a
     # leftover False cannot weaken a real launch (prelaunch flags it too).
     quiz_verify=True,
+    # quiz_show_wrong=True: a TESTER SWITCH (TESTER_SWITCHES below). After a
+    # failed attempt, each wrongly answered item carries "This answer is not
+    # correct." on that attempt's re-render; the right answer is never shown and
+    # nothing else about the quiz changes (questions, attempts, pass rule, re-read
+    # pass). For a test phase, so testers can report which item tripped them; it
+    # works in production on purpose, which is why it is a tester switch and not
+    # a DEBUG loosening like quiz_verify. Off for the real study: the error then
+    # names no question. Read at the point of use (intro.show_wrong_answers via
+    # common.cfg), so a session frozen before the key reads False and turning it
+    # off leaves nothing changed. The prelaunch check fails while a config has it
+    # on, unless ALLOW_QUIZ_SHOW_WRONG=1. See .claude/decisions/quiz_and_instructions.md.
+    quiz_show_wrong=False,
 
     # =========================================================================
     # DISPLAY  (display_*)
@@ -1419,6 +1434,19 @@ TESTER_SWITCHES = (
                 'config(s) {configs} — acknowledged via '
                 'ALLOW_DISARMED_BOT_DETECTION=1. The active ejectors will NOT '
                 'screen anyone out (deliberate: this is a bot-testing launch).'),
+    ),
+    dict(
+        key='quiz_show_wrong',
+        launch_value=False,
+        waiver_env='ALLOW_QUIZ_SHOW_WRONG',
+        must_be=('False — quiz_show_wrong marks each wrongly answered quiz '
+                 'item, which is test-phase feedback, not the real study. Turn '
+                 'it off, or, for a deliberate test-phase launch, set '
+                 'ALLOW_QUIZ_SHOW_WRONG=1 in the launch environment'),
+        waiver=('[prelaunch] WAIVER: quiz wrong-answer marking ON for config(s) '
+                '{configs} — acknowledged via ALLOW_QUIZ_SHOW_WRONG=1. Failed '
+                'quiz attempts will show which items were wrong (deliberate: '
+                'this is a test-phase launch).'),
     ),
 )
 

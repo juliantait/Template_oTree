@@ -6,6 +6,53 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## A test phase can mark wrong quiz answers (`quiz_show_wrong`), a tester switch, off for the real study — 2026-12-06
+
+`quiz_show_wrong=True` puts "This answer is not correct." under each wrongly
+answered item on the re-render of a failed attempt. The right answer is never
+shown, the submitted answers stay selected, and nothing else about the quiz
+changes: questions, order, attempts, pass rule, DQ, the re-read pass and the
+error banner. Ported from the Experts study, where testers could not say which
+item had tripped them. It relaxes, for a test phase only, the rule that the
+quiz error names no question.
+
+- **A tester switch, not a DEBUG loosening.** Testers run in study mode, so it
+  must work in production; `quiz_verify=False` (DEBUG-only) is the wrong model.
+  It is a `TESTER_SWITCHES` entry instead: the prelaunch check fails while a
+  config has it on, unless `ALLOW_QUIZ_SHOW_WRONG=1` (settings_and_parameters.md,
+  "Tester switches are one registry").
+- **A read-time override, never written into the resolved study values**: a key
+  in `SESSION_CONFIG_DEFAULTS` (False), in no recruitment profile, read at the
+  point of use (`intro.show_wrong_answers`, through `common.cfg`). A session
+  frozen before the key reads False. Turning it off leaves nothing changed. No
+  shipped config turns it on; a study sets it on the config its testers use.
+- **Only the failed POST's own re-render.** `quiz.error_message` hands the wrong
+  field names to `vars_for_template` of the same request through the in-memory
+  `intro._WRONG_FIELDS`, popped there and in `before_next_page`. Nothing new is
+  stored: `quiz_attempt_log` already holds the answers and which were wrong. So a
+  reload, a pass, and the round-2 retry quiz mark nothing.
+  Rejected: deriving the marks from the last attempt-log entry (a reload would
+  then show them, and the marks would outlive the attempt they describe), and a
+  stored field (a schema change for test-phase feedback). In memory works
+  because oTree serves from one process; a multi-process server would at worst
+  lose a mark, never show a wrong one.
+- **The note is a `<div>`, never a `<p>`**: quiz.css numbers the `<p>`s as
+  questions. Its own rule in quiz.css undoes the options' flex layout and the
+  stacked-form gap, so it sits 6px under its own options.
+- **Data:** rows from a session with it on had feedback a real participant does
+  not get; they are test rows (docs/CODEBOOK.md, test-as-participant rows).
+
+**Enforced:** `scripts/tests/quiz_show_wrong_test.py` (in-process, production:
+exactly the wrong items marked under their own options, answer kept, nothing
+revealed, reload / off / frozen / DQ / round-2 retry unmarked) and
+`scripts/tests/quiz_show_wrong_render_check.py` (real Chromium at three
+viewports: visible, red, 0-14px under its options, left-aligned, one line).
+`tester_switches_test.py` covers the prelaunch reminder and waiver.
+Mutation-checked 2026-12-06: the switch always on, the template line removed,
+and the quiz.css rule removed each turn a suite red.
+
+---
+
 ## Prolific participants are told the quiz-attempts limit up front — gated on `recruitment`, counted from the ejection threshold — 2026-08-25
 
 A Prolific participant who fails the comprehension check too many times is

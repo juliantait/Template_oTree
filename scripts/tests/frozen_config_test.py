@@ -71,7 +71,7 @@ STRIPPED = [
     # structure
     'num_experimental_rounds',
     # comprehension
-    'quiz_comprehension_max_failures', 'quiz_reread', 'quiz_verify',
+    'quiz_comprehension_max_failures', 'quiz_reread', 'quiz_verify', 'quiz_show_wrong',
     # integrity modules and their thresholds
     'tab_monitor', 'quiz_comprehension_dq', 'tab_monitor_max_violations',
     'tab_monitor_threshold_ms', 'tab_monitor_overlay_delay_ms',

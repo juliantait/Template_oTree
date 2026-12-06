@@ -402,6 +402,27 @@ def quiz_modal_state(player) -> dict:
     }
 
 
+# QUIZ WRONG-ANSWER MARKING (the quiz_show_wrong tester switch; settings.py,
+# .claude/decisions/quiz_and_instructions.md). The fields a just-graded
+# submission got wrong, handed from quiz.error_message to the error re-render
+# of the SAME request (oTree re-renders the page inside the POST that failed
+# validation), keyed by participant code and popped by vars_for_template. In
+# memory only, on purpose: nothing new is stored (quiz_attempt_log already holds
+# the answers and which were wrong), and a plain GET, a reload or the round-2
+# retry quiz marks nothing, because only the failed POST itself put an entry here.
+_WRONG_FIELDS = {}
+
+
+def show_wrong_answers(player) -> bool:
+    """Is the quiz_show_wrong tester switch on for this session? Through
+    common.cfg, so a session frozen before the key reads the shipped False.
+    Never raises: off on any problem (it is feedback, never a gate)."""
+    try:
+        return bool(common.cfg(player.session.config, 'quiz_show_wrong'))
+    except Exception:
+        return False
+
+
 # PAGES
 class instructing(participant_tab_monitor.MonitoredPage):
     # MONITORED (participant_tab_monitor.MonitoredPage): the agreement page the
@@ -529,6 +550,13 @@ class quiz(participant_tab_monitor.MonitoredPage):
         # anyone disqualified or abandoning mid-quiz (docs/CODEBOOK.md).
         log_quiz_attempt(player, {k: values.get(k, '') for k in QUIZ_SOLUTIONS}, wrong)
         if wrong:
+            # Tester switch: remember which items to mark on this re-render.
+            # Wrapped: feedback must never break the graded submit.
+            try:
+                if show_wrong_answers(player):
+                    _WRONG_FIELDS[player.participant.code] = list(wrong)
+            except Exception:
+                pass
             player.num_failed_attempts += 1
             player.participant.comprehension_failed_attempts += 1
             cfg = player.session.config
@@ -568,7 +596,14 @@ class quiz(participant_tab_monitor.MonitoredPage):
                 dict(name=field, value=solution)
                 for field, solution in QUIZ_SOLUTIONS.items()
             ]
+        try:
+            wrong_fields = _WRONG_FIELDS.pop(player.participant.code, None) or []
+        except Exception:
+            wrong_fields = []
         return {
+            # quiz_show_wrong: the items to mark on THIS render (empty except on
+            # the error re-render of a failed attempt with the switch on).
+            'wrong_fields': wrong_fields,
             # The at-will re-read dialog includes the REAL
             # intro/instructions_text.html, so this page needs exactly the
             # variables the instructions page passes it — both go through
@@ -585,6 +620,12 @@ class quiz(participant_tab_monitor.MonitoredPage):
     @staticmethod
     def before_next_page(player, timeout_happened):
         common.stamp_stage(player.participant, common.STAGE_QUIZ_DONE)
+        # Never carry a quiz_show_wrong entry past the quiz (a DQ'd submit
+        # graded wrong and advanced without a re-render).
+        try:
+            _WRONG_FIELDS.pop(player.participant.code, None)
+        except Exception:
+            pass
         # B3 BEHAVIOUR CAPTURE: copy the raw blob VERBATIM (no live derivation),
         # wrapped so a malformed blob never breaks the page. A no-JS submit leaves
         # it blank ("not measured"). Only the FIRST pass is captured to the

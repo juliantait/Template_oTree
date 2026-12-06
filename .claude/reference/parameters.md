@@ -57,8 +57,10 @@ spares: never rename in place).
 ### Tester switches (`settings.TESTER_SWITCHES`)
 
 Some keys exist for testers in a real, production-mode run, where DEBUG cannot
-catch them: `bot_detection_armed=False` (AI testers are not ejected) is the
-shipped one. Each is listed once in `settings.TESTER_SWITCHES` with its launch
+catch them: `bot_detection_armed=False` (AI testers are not ejected) and
+`quiz_show_wrong=True` (a failed quiz attempt marks each wrong item "This answer
+is not correct."; the right answer is never shown; off in every shipped config)
+are the shipped ones. Each is listed once in `settings.TESTER_SWITCHES` with its launch
 value and an `ALLOW_*` waiver. The pre-launch check fails while any config holds a
 testing value; `ALLOW_<X>=1` in the launch environment waives it and prints a
 waiver line, so the record says it was on purpose. To add a study's own

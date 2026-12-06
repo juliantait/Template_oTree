@@ -188,3 +188,18 @@
 }
 
 .reread-close:hover { color: var(--ink); background: var(--sunken); }
+
+/* quiz_show_wrong (a tester switch, off for a real study): the line under a
+   wrongly answered item after a failed attempt. It is a sibling of the options
+   div in .stacked-form, so it would get the options' flex layout and a full
+   question gap above it; it takes neither, and sits just under its options.
+   The negative margin is the stacked-form gap above, minus 6px. It appears only
+   on the error re-render (a page load), so it moves nothing on a live page. */
+.quiz-block .stacked-form > div.quiz-wrong {
+    display: block;
+    margin-top: calc(6px - clamp(18px, 3vw, 28px));
+    color: var(--danger);
+    font-size: .9em;
+    font-weight: 600;
+    text-align: left;
+}
