@@ -2,6 +2,7 @@ import os
 
 from core import buildinfo
 from core import identity
+from aidetection import config as aidetection_config  # THE AI-DETECTION SETTINGS BLOCK (aidetection/config.py)
 
 # THE EARLY INSTALL of the duplicate-label guard (core/identity.py, defence 2). It is
 # here as well as in before/__init__.py because the ROOM's entry views can be
@@ -133,8 +134,15 @@ EXIT_CODES = dict(
                          #   fact, NOT a bot signal, so its OWN code; same gentle
                          #   treatment and the same shared return ending. NOT
                          #   touched by the bot_detection_armed off-switch.
-    # -7, -8 and -9 are HELD for the AI-detection port being merged separately;
-    # do not hand them out here. The next code is -10.
+    # -7 and -8 are NOT USED here: the Experts study numbers its bot return and
+    # no-JavaScript endings -7 / -8; this template had them first as -5 / -6
+    # (same meaning) and keeps those. Left unassigned so the two codebases
+    # never give one number two meanings.
+    agent_marker=-9,     # REMOVED by the AI-panel marker rule (aidetection/
+                         #   agentmarker.py): an AI assistant's DOM marker on the
+                         #   page at the ai_agent_marker_max_warnings-th distinct
+                         #   showing ('warn'), or the first ('exclude'). Only
+                         #   when a config switches ai_agent_marker on.
     device_lock_left=-10,  # LEFT from the device-lock overlay after consent: on
                          #   a device the allow-list excludes, they chose
                          #   "End the study and go back to Prolific" instead of
@@ -209,6 +217,8 @@ EXIT_CODE_META = {
     'no_javascript': dict(label='No JavaScript (returned)',    emoji='\U0001f6ab', kind='premature', when='entry'),
     # After consent, so 'started': they passed entry and may hold a cell.
     'device_lock_left': dict(label='Left: wrong device', emoji='\U0001f4f2', kind='premature', when='started'),
+    # After the agreement page, during the task: 'started'.
+    'agent_marker':  dict(label='Removed: AI assistant', emoji='\U0001f916', kind='premature', when='started'),
 }
 
 # The two ENDED-EARLY groups, in display order, with the wording the monitor
@@ -561,7 +571,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # `.is-visible` on a takeover, so a tier-3 popup opened through the ladder (the
 # "Preview the takeover" specimen) actually shows. See
 # .claude/decisions/styling_and_ui.md.
-STATIC_VERSION = '38'
+# 38 -> 39 on 2026-12-06: AI detection iteration 1 (new _static/aidetection/
+# agentwatch.js + pagewatch.js; css_bundle.html gains the one include line).
+# See aidetection/README.md.
+STATIC_VERSION = '39'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -1092,6 +1105,9 @@ SESSION_CONFIG_DEFAULTS = dict(
     prolific_bot_return_code='RETURN-XXXXXX_REPLACE',  # bot-detection return (-5)
     prolific_nojs_code='NOJS-XXXXXX_REPLACE',          # no-JavaScript return (-6)
     # NB: no screened-out code. See PROLIFIC_CODE_PLACEHOLDERS above.
+    # AI DETECTION (aidetection/): every key of the one settings block, all OFF.
+    # A config overrides only what it changes, e.g. **aidetection_config.AGENT_TEST.
+    **aidetection_config.flat_defaults(),
 )
 
 
@@ -1177,6 +1193,11 @@ SESSION_CONFIGS = [
 for _config in SESSION_CONFIGS:
     resolve_recruitment_profile(_config)
 
+# AI DETECTION BOOT CHECK: every page named in an `ai_*_pages` subset is a real
+# page of that config's apps, so a typo stops the server instead of silently
+# watching no page (aidetection/config.py, check_page_subsets).
+aidetection_config.check_page_subsets(SESSION_CONFIGS, os.path.dirname(os.path.abspath(__file__)))
+
 # NAME THE RUNNING BUILD ON THE CREATE-SESSION SCREEN, also at import. oTree
 # renders a config's `doc` read-only there (and rejects REST attempts to modify
 # it — it is in oTree's NON_EDITABLE_FIELDS), so this is where an operator can
@@ -1235,6 +1256,7 @@ PARTICIPANT_FIELDS = [
     'bot_flag',                  # READER-FACING derived verdict: '' | 'flag' | 'screened' (derive_bot_flag)
     'telemetry_welcome',         # raw behaviour-capture JSON blob from the welcome page (B3; '' if not measured)
     'telemetry_quiz',            # raw behaviour-capture JSON blob from the quiz page (B3; '' if not measured)
+    *aidetection_config.PARTICIPANT_FIELDS,  # AI detection (aidetection/config.py); blank unless switched on
 ]
 # Description of PARTICIPANT_FIELDS:
 # - temp_data: Temporary storage for any participant-specific data during the session.
@@ -1502,6 +1524,23 @@ TESTER_SWITCHES = (
                 '{configs} — acknowledged via ALLOW_QUIZ_SHOW_WRONG=1. Failed '
                 'quiz attempts will show which items were wrong (deliberate: '
                 'this is a test-phase launch).'),
+    ),
+    dict(
+        # AI DETECTION (aidetection/config.py): 'allow' tells AI assistants
+        # they MAY complete the study (the hidden note and the agreement
+        # line). Only for a researcher-run AI test; the Experts study made it
+        # a boot hard stop, here it joins the template's one registry.
+        key='ai_notice_mode',
+        launch_value='forbid',
+        waiver_env='ALLOW_AI_NOTICE_ALLOW',
+        must_be=("'forbid' — ai_notice_mode='allow' tells AI assistants they "
+                 'may complete the study, which only a researcher-run AI test '
+                 "may do. Set it back to 'forbid', or, for a deliberate AI-test "
+                 'launch, set ALLOW_AI_NOTICE_ALLOW=1 in the launch environment'),
+        waiver=('[prelaunch] WAIVER: AI notice in ALLOW mode for config(s) '
+                '{configs} — acknowledged via ALLOW_AI_NOTICE_ALLOW=1. AI '
+                'assistants are told they may complete the study (deliberate: '
+                'this is an AI-test launch).'),
     ),
 )
 

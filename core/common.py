@@ -13,6 +13,7 @@ import time
 
 from core import buildinfo
 from settings import EXIT_CODES  # re-exported for convenience
+from aidetection import hooks as aidetection_hooks  # AI detection (aidetection/README.md); registers its live types
 
 # =============================================================================
 # DEVICE TYPES — what the entry gate can tell apart, and what it cannot
@@ -810,6 +811,7 @@ def removed_from_study(participant) -> bool:
         # walks them to outro.Ended if they open the study link again, on any
         # device, instead of letting them carry on after returning.
         or left_from_device_lock(participant)
+        or aidetection_hooks.removed(participant)  # AI-panel marker rule (-9), aidetection/agentmarker.py
     )
 
 
@@ -1584,10 +1586,10 @@ def _monitor_js_vars(player, ejects):
 def monitor_js_vars(player):
     """js_vars for the EJECTING phases
     (bound by participant_tab_monitor.MonitoredPage)."""
-    return _monitor_js_vars(player, ejects=True)
+    return {**_monitor_js_vars(player, ejects=True), **aidetection_hooks.js_vars(player, ejects=True)}
 
 
 def monitor_js_vars_outro(player):
     """js_vars for the record-only OUTRO phase
     (bound by participant_tab_monitor.OutroMonitoredPage)."""
-    return _monitor_js_vars(player, ejects=False)
+    return {**_monitor_js_vars(player, ejects=False), **aidetection_hooks.js_vars(player, ejects=False)}

@@ -79,6 +79,7 @@ flowchart TD
 | `-2` comprehension | Failed the quiz `quiz_comprehension_max_failures` times | `outro` Ended → "Back to Prolific" | `prolific_dq_code` |
 | `-3` tab_monitor | Tab-away violations reached the cap | `outro` Ended → "Back to Prolific" | `prolific_dq_code` |
 | `-4` screened_out | Device stopped by the entry allow-list (only when `prolific_allowed_devices` is narrowed) | `before` screened_out, in place of consent and their FIRST page — a plain link back to Prolific | **none, deliberately** ([why](entry_and_identity.md#the-device-check-what-it-inspects-and-what-it-cannot)) |
+| `-9` agent_marker | An AI assistant's DOM marker showed on a monitored intro/main page for the `ai_agent_marker_max_warnings`-th time (`ai_agent_marker` 'warn'; 'exclude' = the first). Only when a config turns the module on (`aidetection/`) | `outro` Ended ("We detected an AI assistant reading the study page") → "Back to Prolific" | `prolific_bot_return_code` |
 | `-10` device_lock_left | After consent, on a device the allow-list excludes, pressed "End the study and go back to Prolific" on the device-lock overlay (Prolific with a real `prolific_device_code` only) | none: redirected straight to Prolific; opening the link again walks them to `outro` Ended | `prolific_device_code` (the screen-out's, same reason on Prolific's side) |
 
 > **The table above is the whole table:** every code in `settings.EXIT_CODES` is

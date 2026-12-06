@@ -36,6 +36,10 @@
    ALSO HERE: the blocking overlay (blockov.css + blockov.js), after the tab
    monitor's assets because it skins the takeover tier they define.
 
+   ALSO HERE: the AI-detection include (aidetection/html/assets.html, one
+   line): its AI notice, page watch and AI-panel watcher, each switched by its
+   own session config key; with the defaults it renders nothing.
+
    Adding a stylesheet? Add it HERE, after base.css, so every page picks it up in
    one place — never as a stray <link> in one template. #}
 <link rel="stylesheet" href="{% static 'global/css/base.css' %}?v={{ C.STATIC_VERSION }}">
@@ -53,6 +57,7 @@
    renders the partial or calls BlockOv.show. #}
 <link rel="stylesheet" href="{% static 'global/css/blockov.css' %}?v={{ C.STATIC_VERSION }}">
 <script src="{% static 'global/js/blockov.js' %}?v={{ C.STATIC_VERSION }}"></script>
+{% include 'aidetection/html/assets.html' %}
 {% if is_defined('session.config.screen_lock') and session.config.screen_lock %}
 <script src="{% static 'global/js/screen_lock.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% endif %}

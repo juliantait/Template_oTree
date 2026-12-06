@@ -56,6 +56,14 @@ the bank/demographics page. Each journey completes before the next begins, so
 rebinding the room between them strands nobody (see "Rebinding a room
 mid-study" in .claude/reference/entry_and_identity.md).
 
+AI DETECTION ON (aidetection/, 2026-12-06). Set AIDETECTION_ON=1 to drive
+the same journeys with every AI-detection module switched on (the AGENT_TEST
+preset of aidetection/config.py, through the REST modified fields): the page
+sequence gains AISelfReport before Results, every page carries the hidden AI
+notice, the monitored pages carry the AI-panel watcher config, and the
+participant must still FINISH with exit code 1. Without it (the default) the
+journey asserts the opposite: no page carries any of it. Run it both ways.
+
 Exit 0 = the participant finished. Never touches a real database.
 """
 import os
@@ -79,6 +87,12 @@ DESKTOP_UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.3
 # no participant on this journey is ever screened out, but a real study has it
 # set, so the journey is driven as a real study would be configured.
 CONFIGURED_RETURN_URL = 'https://app.prolific.com/'
+
+# AI DETECTION ON / OFF (see the docstring). The keys are the AGENT_TEST preset
+# (aidetection/config.py), spelled out so the REST call needs no repo import.
+AIDETECTION_ON = os.environ.get('AIDETECTION_ON') == '1'
+AIDETECTION_FIELDS = dict(ai_agent_marker='warn', ai_notice=True,
+                          ai_self_report=True, page_watch=True)
 
 _failures = []
 
@@ -132,7 +146,8 @@ def create_room_session(base, config, label):
         'num_participants': 1,
         'room_name': ROOM,
         'modified_session_config_fields': {
-            'prolific_screenout_return_url': CONFIGURED_RETURN_URL},
+            'prolific_screenout_return_url': CONFIGURED_RETURN_URL,
+            **(AIDETECTION_FIELDS if AIDETECTION_ON else {})},
     })
     r.raise_for_status()
     return r.json()
@@ -189,6 +204,7 @@ def journey(base, config, label):
           f'room entry assigned a participant row ({p_code}) at {r.url}')
 
     seen = []                 # every page name, in the order the participant met it
+    ai_note_pages, ai_marker_pages = [], []   # AI detection markup, per page met
     quiz_failed_once = False
     answers = {}
     for step in range(400):
@@ -201,6 +217,10 @@ def journey(base, config, label):
             check(False, f'walked off the participant flow at {r.url}')
             return
         seen.append(name)
+        if 'id="ai_notice_note"' in r.text:
+            ai_note_pages.append(name)
+        if '"AGENT_MARKER"' in r.text:
+            ai_marker_pages.append(name)
         if name in ('Results', 'Ended'):
             break             # a terminal page: stop here and inspect the record
 
@@ -231,6 +251,8 @@ def journey(base, config, label):
                   f'the id from the room link is pre-filled on the '
                   f'confirmation page ({label})')
             overrides['participant_id_external'] = label
+        elif name == 'AISelfReport':
+            overrides['ai_self_report'] = 'no'
 
         payload = build_payload(fp.inputs, overrides, answers, warn=False)
         post_url = fp.action if (fp.action and fp.action.startswith('http')) else r.url
@@ -300,10 +322,27 @@ def journey(base, config, label):
         expected = (['startpage', 'welcome', 'instructing', 'quiz', 'quiz']
                     + TASK_PAGES * rounds
                     + ['Demographics', 'Results'])
+    if AIDETECTION_ON:
+        expected = expected[:-1] + ['AISelfReport', 'Results']
     check(seen == expected,
           f'every screen in the real order\n'
           f'      expected: {expected}\n'
           f'      saw     : {seen}')
+
+    # AI DETECTION: present on every page when on, on none when off (the
+    # absence is only evidence next to the presence; run the suite both ways).
+    if AIDETECTION_ON:
+        check(ai_note_pages == seen,
+              f'AI DETECTION ON: the hidden AI notice is on every page '
+              f'(missing on {[p for p in seen if p not in ai_note_pages]})')
+        check(set(ai_marker_pages) >= {'instructing', 'quiz'} | set(TASK_PAGES)
+              and not set(ai_marker_pages) & {'welcome', 'Results', 'Ended'},
+              f'AI DETECTION ON: the AI-panel watcher is configured on the monitored '
+              f'pages, not on the entry pages or the ending (on {sorted(set(ai_marker_pages))})')
+    else:
+        check(not ai_note_pages and not ai_marker_pages,
+              f'AI DETECTION OFF: no page carries the AI notice or the watcher '
+              f'(note on {ai_note_pages}, watcher on {ai_marker_pages})')
 
     # THE ASSERTION THE WHOLE TEST EXISTS FOR.
     st = participant_state(base, session_code,

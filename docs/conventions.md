@@ -272,3 +272,13 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
 - **pilot_feedback** — free-text feedback page before the results (`outro`);
   its own axis: on for pilots/friend tests, off for the real run, independent
   of study type and DEBUG.
+- **AI detection** (`aidetection/`, its own folder and README; one settings
+  block `aidetection/config.py`, every key OFF): `ai_agent_marker` (off / record
+  / warn / exclude: an AI assistant's DOM marker on a monitored page is logged,
+  warned with the blocking overlay, and at the threshold removes, exit `-9`;
+  the outro only records), `ai_notice` (a hidden note to AI assistants on every
+  page plus one agreement statement; `ai_notice_mode='allow'` is a tester
+  switch), `ai_self_report` (one required question before Results),
+  `page_watch` (the every-page recorder). It plugs into template files by ONE
+  line per place, each calling `aidetection/hooks.py`; a new detection module
+  goes in that folder and its config block, never as a branch in the apps.

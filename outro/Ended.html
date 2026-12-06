@@ -54,6 +54,7 @@
                         agreed to keep it in focus, so the study has ended here.
                         Thank you for your time.
                     </p>
+                {% elif dq_cause == 'agent_marker' %}{% include 'aidetection/html/ended_agent_marker.html' %}
                 {% else %}
                     <p class="section-text">
                         Unfortunately your participation cannot continue, so the study

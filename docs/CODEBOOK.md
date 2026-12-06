@@ -274,7 +274,13 @@ participant leaves early. Defined in `settings.EXIT_CODES`.
 | `-4` | screened_out | **General** "removed at entry, before the consent page" bucket. Set by the **device allow-list** (`prolific_allowed_devices`) and by any future entry gate. WHICH DEVICE was detected is in `participant_extra['screenout_cause']` — see below. The code is deliberately NOT device-specific: one bucket, split by cause. **NOT write-once** — see the note directly below. | `common.set_screened_out`, called by `before._apply_device_gate` |
 | `-5` | bot_return | **NEUTRAL asked-to-return, NOT a DQ.** A bot-detection ejector fired — the welcome decoy honeypot **or** a wrong DOT-BI answer. **Prolific only** (bucket A is inert in the lab), and only when the module is ARMED (`bot_detection_armed`). Split by `participant.bot_detection_cause` ∈ {`honeypot_welcome`, `dot_bi`} so the two populations stay apart in the data. Routes to the shared gentle `outro.NeutralReturn` screen (no penalty), NOT to the DQ-styled `Ended`. `bot_dotbi_passed=False` also records a DOT-BI failure. | `common.set_bot_return`, called by `before.welcome.before_next_page` (decoy) and `before.DotBiGate.before_next_page` (DOT-BI) |
 | `-6` | no_javascript | **NEUTRAL asked-to-return.** JavaScript was off at the DOT-BI gate, so the participant could not take the visual check — a **capability fact, not a bot signal**, so its own code and no cause. Same gentle `NeutralReturn` screen. Fires regardless of the arming off-switch (a disarmed session still owes a JS-less participant the friendly return). | `common.set_no_javascript`, called by `before.DotBiGate.before_next_page` |
-| `-10` | device_lock_left | **Left from the device-lock overlay, after consent.** On a device the allow-list excludes, they pressed "End the study and go back to Prolific" instead of going back to the device they started on, and were sent to Prolific with `prolific_device_code`. **Prolific only**, and only with a real device code. Final: opening the link again, on any device, shows `outro.Ended`. Their own code, not `-4`: `-4` is the clearable "turned away at entry" bucket, this is after consent and chosen. `-7` to `-9` are held for the AI-detection port, hence the gap. `participant_extra['device_lock_log']` ends with an `action: 'left'` entry. | `core/devicelock.leave_response`, called by `DeviceLockedPage.inner_dispatch` |
+| `-10` | device_lock_left | **Left from the device-lock overlay, after consent.** On a device the allow-list excludes, they pressed "End the study and go back to Prolific" instead of going back to the device they started on, and were sent to Prolific with `prolific_device_code`. **Prolific only**, and only with a real device code. Final: opening the link again, on any device, shows `outro.Ended`. Their own code, not `-4`: `-4` is the clearable "turned away at entry" bucket, this is after consent and chosen. `participant_extra['device_lock_log']` ends with an `action: 'left'` entry. | `core/devicelock.leave_response`, called by `DeviceLockedPage.inner_dispatch` |
+| `-9` | agent_marker | **Removed by the AI-panel marker rule** (AI detection, 2026-12-06). Only when a config switches `ai_agent_marker` to `'warn'` (the `ai_agent_marker_max_warnings`-th distinct showing, default 2nd) or `'exclude'` (the first). A showing = an AI assistant's DOM marker on a monitored page (ChatGPT agent overlay / favicon badge / sidebar, Claude's SVG icon link) while the participant was in intro or main; the outro only records. Lands on `outro.Ended` ("We detected an AI assistant reading the study page") with `prolific_bot_return_code`. `agent_marker_disqualified` is True; the showings are in `agent_marker_log`. See "AI detection" below. | `aidetection/agentmarker.live` (the `agent_marker` live message) |
+
+`-7` and `-8` are unassigned on purpose: the Experts study numbers its bot-return
+and no-JavaScript endings `-7` / `-8`, and this template had the same two endings
+first as `-5` / `-6`. Pooling the two codebases means mapping Experts `-7`/`-8` to
+template `-5`/`-6`; `-9` means the same in both.
 
 > **ADDING A CODE IN A FORKED STUDY.** Add it to `settings.EXIT_CODES` and
 > describe it in `settings.EXIT_CODE_META` (label, emoji, `kind`, `when`) in the
@@ -853,6 +859,38 @@ record it in the Analyst quick start's exclusions.
 
 ---
 
+## AI detection (`aidetection/`, 2026-12-06): AI-panel markers, AI notice, self-report, page watch
+
+Ported from the Experts study. **Every module is OFF by default**: a study that
+never switches one on has these columns blank (participant fields are never
+initialised; `outro.Player.ai_self_report` exists but stays empty). Switches,
+cost and evidence per module: `aidetection/README.md`. The session config says
+what ran: `ai_agent_marker`, `ai_notice`, `ai_notice_mode`, `ai_self_report`,
+`page_watch`.
+
+| Column | Values | Meaning |
+|---|---|---|
+| `agent_marker_count` | blank · integer | Distinct showings of an AI-assistant DOM marker counted for this participant (warn / exclude: warnings; record: detections). A reload while the panel stays open is the same showing. Blank = the module was off (or nothing was ever reported). |
+| `agent_marker_log` | blank · list | One entry per event: `event_id`, `phase` (`shown` / `cleared` / `stuck` / `reload` / `appear` / `disappear`), `marker` (`codex_overlay`, `codex_favicon`, `codex_sidebar`, `claude_icon`), `ms` (since page load), `client_t`, `page_index`, `page`, `app`, `round`, `mode` (what applied: `record` on outro pages and on a page where `stuck` was logged), `ts` (server time), `counted`. Capped at 300 entries, first kept. |
+| `agent_marker_disqualified` | blank · `True` | Removed by the marker rule; `exit_code` is `-9`. |
+| `participant_extra['agent_marker_stale']` | list | Marker reports from a stale tab (another page index): logged, never counted. |
+| `page_watch` | blank · dict | The page watch recorder (`page_watch` on): one snapshot per page LOAD, key `app/Page#index` (`@n` for the n-th load of the same page): window and screen sizes and changes, focus departures, pointer presence and sampled path, clicks with hold times, hand-back timing (first input, idle gaps, submit), injected DOM nodes (browser extensions). Never key identities, field values or clipboard contents. `rx` says which channel brought it (`live`, `beacon`). Can be a few hundred kB per participant. `participant_extra['page_watch_dropped']` counts snapshots dropped by the size caps. |
+| `outro.Player.ai_self_report` | blank · `no` · `yes_helped` · `yes_did` · `prefer_not` | The end-of-study question (`ai_self_report` on, completers only, the page before Results): did an AI assistant or browser agent read, answer or click anything for you. Required when shown; never affects payment. `yes_helped` / `yes_did` admit AI use (`aiselfreport.ADMITS`): a candidate pre-registered exclusion. |
+
+**The AI notice records nothing.** With `ai_notice` on, every page carries a
+visually hidden note addressed to AI assistants and the agreement page lists "I will
+not use AI assistance ..." as a statement; `ai_notice_mode='allow'` (a researcher-run
+AI test only; a tester switch) says the opposite. Read which applied from the session
+config.
+
+**For analysis:** a `-9` participant left during intro or main and is dropped like
+any early exit. Among completers, `agent_marker_count > 0` (an assistant panel was
+seen and closed again, or seen in the outro) and an admitting `ai_self_report` are
+covariates for an AI-use exclusion; decide the rule before the data and record it in
+the Analyst quick start.
+
+---
+
 ## Spare columns (future-proofing)
 
 Each app's `Player` ships with unused spare columns, and every participant has a
@@ -1039,8 +1077,9 @@ Fill in per-study fields as you build the task. The template ships with:
   the ROUND CLOCK trio `round_clock_timed_out` / `round_clock_reloads` /
   `round_clock_json` (see "The server-side round clock" in the secondary tier).
 - `outro.Player`: demographics + payment fields (`age`, `gender`, `bank`,
-  `bic`, `sepa`, `earned`, `payouts`, …), and `feedback` (free text, collected
-  only when the `pilot_feedback` flag is on).
+  `bic`, `sepa`, `earned`, `payouts`, …), `feedback` (free text, collected
+  only when the `pilot_feedback` flag is on), and `ai_self_report` (the AI
+  self-report, only when `ai_self_report` is on; see "AI detection" above).
   - **`sepa` has three states (CHANGED 2026-08-13): `1` = IBAN checked, inside
     SEPA; `0` = IBAN checked, OUTSIDE SEPA; empty = the check never ran** — no
     bank details were collected (every Prolific participant, and any config with

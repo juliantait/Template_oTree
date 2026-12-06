@@ -1,0 +1,12 @@
+{# AI NOTICE, the visible half (aidetection/README.md): one more statement in
+   the tab-monitor agreement's list (before/tab_monitor_agree.html), which the
+   participant confirms with "I agree" like the others (the template's
+   agreement shape has no tick boxes). Only with ai_notice on; in 'allow' mode
+   (a researcher-run AI test) the line says so instead. #}
+{% if is_defined('session.config.ai_notice') and session.config.ai_notice %}
+{% if is_defined('session.config.ai_notice_mode') and session.config.ai_notice_mode == 'allow' %}
+<li id="ai_notice_visible">This is a researcher-run test session: AI assistants and browser agents may complete it.</li>
+{% else %}
+<li id="ai_notice_visible">I will not use AI assistance (such as an AI chat assistant or browser agent) for this study.</li>
+{% endif %}
+{% endif %}

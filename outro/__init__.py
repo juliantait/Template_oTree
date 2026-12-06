@@ -2,6 +2,7 @@ from otree.api import *
 import numbers, json
 from core import common
 from core import participant_tab_monitor
+from aidetection import aiselfreport, hooks as aidetection_hooks  # AI detection (aidetection/README.md)
 from settings import INSTITUTION_NAME, STATIC_VERSION
 from .payment_rule import select_random_payouts
 
@@ -90,6 +91,7 @@ def dq_cause(player) -> str:
         return 'tab_monitor'
     if v.get('comprehension_disqualified'):
         return 'comprehension'
+    if aidetection_hooks.removed(player.participant): return aidetection_hooks.DQ_CAUSE  # AI-panel markers (-9)
     return ''
 
 
@@ -235,6 +237,7 @@ def completion_link(player) -> str:
         code = common.cfg(config, 'prolific_dq_tab_code')
     elif cause == 'comprehension':
         code = common.cfg(config, 'prolific_dq_quiz_code')
+    elif cause == aidetection_hooks.DQ_CAUSE: code = common.cfg(config, aidetection_hooks.return_code_key)  # AI-panel markers (-9)
     elif declined_consent(player):
         code = common.cfg(config, 'prolific_noconsent_code')
     else:
@@ -304,6 +307,7 @@ class Player(BasePlayer):
     # Spare columns (future-proofing) — never rename in place; see docs/CODEBOOK.md.
     spare_str_1 = models.LongStringField(blank=True)
     spare_str_2 = models.LongStringField(blank=True)
+    ai_self_report = aiselfreport.player_field()  # AI self-report (aidetection/aiselfreport.py); blank unless switched on
 
 # FUNCTIONS
 # SEPA two-letter country codes (for flagging non-SEPA IBANs on the lab
@@ -908,7 +912,10 @@ def vars_for_admin_report(subsession):
 # completer. The results-stage checkbox honeypot (B1) lives ON Results itself —
 # recorded over the live socket, since Results is terminal (see
 # results_live_method) — not on a page of its own.
-page_sequence = [Ended, NeutralReturn, Demographics, Feedback, Results]
+class AISelfReport(aiselfreport.AISelfReportPage): pass  # AI self-report page (aidetection/aiselfreport.py); skipped unless switched on
+
+
+page_sequence = [Ended, NeutralReturn, Demographics, Feedback, AISelfReport, Results]
 
 # MONITORED BY DEFAULT — every page above must be a
 # participant_tab_monitor.MonitoredPage subclass (here, OutroMonitoredPage:
@@ -963,3 +970,5 @@ health.install_health_route_or_note()
 from core import data_download
 
 data_download.install_download_route_or_note()
+
+aidetection_hooks.install_routes()  # POST /pagewatch_beacon (aidetection/pagewatch.py); never raises

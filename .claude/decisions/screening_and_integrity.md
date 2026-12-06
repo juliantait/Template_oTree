@@ -6,6 +6,61 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## AI detection lives in its own folder, off by default, plugged in by one-line hooks — 2026-12-06
+
+AI detection iteration 1, ported from the Experts study (`Experts/oTree_experts_WTP/aidetection/`).
+Julian's design rules: as little invasive as possible; all code in `aidetection/`
+with its README; one hook line per place it plugs in; one settings block
+(`aidetection/config.py`, spread into SESSION_CONFIG_DEFAULTS); off by default, so
+a study that never turns it on behaves exactly as before; reuse what the template
+has (BlockOv, `core/livechannel.py`, EXIT_CODES / EXIT_CODE_META, TESTER_SWITCHES,
+`core/otree_routes.py`).
+
+- **Ported:** the AI-panel markers (`ai_agent_marker` off / record / warn /
+  exclude, exit **-9**), the AI notice (hidden note + one agreement statement), the
+  AI self-report (its own outro page before Results), the page watch recorder.
+  Module list, hook lines and evidence: `aidetection/README.md`.
+- **Not moved:** the template's own bot detection (welcome decoy, DOT-BI, results
+  honeypot, telemetry; `-5` / `-6`) stays in `core/`. Moving it is churn with no
+  behaviour change and would touch every test that names it; the README points to
+  it. *Rejected:* starting from the Experts folder wholesale (its gates duplicate
+  ours under other exit numbers, `-7` / `-8`).
+- **`-7` / `-8` stay unassigned.** The template had the bot-return and no-JS
+  endings first as `-5` / `-6`; renumbering would change existing data meaning.
+  Unassigned (not reused) so one number never means two things across the two
+  codebases. `-9` is the same in both.
+- **Monitored pages only, outro record-only.** The marker watcher runs where the
+  tab monitor's live socket already is (every page after `before.TabMonitorAgree`),
+  which also gives "enforce only after agreement" for free. The outro never
+  removes anybody (the tab monitor's asymmetry: the task is over). *Rejected for
+  now:* Experts' pre-agreement record-only watch on the entry pages (needs a live
+  socket on `before`, i.e. a live method on pages that have none).
+- **The phase is read from the page class** (`agentmarker._page_ejects`: an
+  OutroMonitoredPage is record-only), looked up from the server's record of the
+  current page, never from the browser. Unknown = record-only (the safe direction).
+- **Removal reuses the template's endings:** `common.removed_from_study` and
+  `outro.dq_cause` each gain one line, `outro/Ended.html` one branch with its own
+  sentence, the Prolific code is `prolific_bot_return_code` (as in Experts; already
+  guarded at launch). No new ending page.
+- **`ai_notice_mode='allow'` is a tester switch** (waiver `ALLOW_AI_NOTICE_ALLOW`),
+  not Experts' boot hard stop: the template has one registry for test-phase values.
+- **The visible AI line is a statement in the agreement list**, confirmed by "I
+  agree" like the others, not Experts' required tick: the template's agreement
+  shape has no tick boxes, and a tick needs a form field on a `before` page.
+- **Page watch without the POST channel:** the final snapshot at a submit goes out
+  as a beacon (no POST hook exists on every page). Snapshots over the ~60 kB
+  beacon limit rely on the 2-s live messages.
+- **Static files in `_static/aidetection/`**, the one exception to "all in
+  `aidetection/`": oTree serves static files only from `_static/` and app folders.
+
+**Enforced:** `scripts/tests/aidetection_test.py` (in-process, real sockets: OFF
+renders and writes nothing; each module on; red with the hooks reverted: 43
+FAIL then a crash), `scripts/tests/agentmarker_browser_check.py` (Chromium,
+injected markers; red with the hooks reverted), `full_journey_test.py` with and
+without `AIDETECTION_ON=1`, the boot check `aidetection_config.check_page_subsets`.
+
+---
+
 ## A stale tab's focus loss is not counted — 2026-12-06
 
 Ported from the Experts study (commit 648d5ea, `tabmonitor.drop_stale`). oTree
