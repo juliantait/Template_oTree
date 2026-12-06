@@ -6,6 +6,53 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The device-lock overlay offers a way back to Prolific; the lock stays on — 2026-12-06
+
+Decided by Julian. The lock stays **on by default**, but somebody who truly
+cannot get back to the device they started on had no way to leave: no link, no
+code, their place held until Prolific timed it out (the limbo the per-ending
+codes were introduced to end, participant_flow.md 2026-08-15). This reverses the
+"No way off the overlay" bullet of the entry below.
+
+- **Prolific only, and only with a real code.** Shown when the session is a
+  Prolific study and `prolific_device_code` is set and not a placeholder
+  (`devicelock.leave_url`). The lab has an experimenter to ask; a placeholder
+  would send the participant to a URL that pays nobody, so nothing new shows.
+- **The device code, through its one builder.** The leave redirects to
+  `common.prolific_screenout_return_url`, the URL the screen-out page's way out
+  already uses. On Prolific's side the reason is the same (this device cannot
+  do the study). *Rejected:* a sixth completion code for this population. It
+  would add a code every study must create and the prelaunch guard must check,
+  for a split the exit code already keeps in our data.
+- **Its own exit code, `-10` `device_lock_left`.** Not `-4`: `-4` is the
+  clearable "turned away at entry" bucket (`when='entry'`, reverts to `0` on an
+  accepted device before consent); a leaver is past consent, final, and chose
+  it. Collapsing them would put post-consent leavers in the entry counts and
+  make the one revertible code mean two things. `-7` to `-9` are held for the
+  AI-detection port merging separately, so `-10` is the next free code.
+- **A POST, answered by the lock itself.** One hidden field on a plain form, so
+  it works without JavaScript; `DeviceLockedPage.inner_dispatch` handles it
+  before any page code and answers **303** (starlette's default 307 would
+  repeat the POST at Prolific). Honoured only on a request the lock is
+  blocking: the same field on the allowed device's POST is ignored.
+- **Final.** `common.left_from_device_lock` joins `removed_from_study` and
+  `before._leaving_study`, and `outro.ending_reason` gains `device_left`, so a
+  leaver who opens the link again (on either device) is walked to `Ended`
+  ("You chose to end the study because you could not continue on the device
+  you started on"), whose link carries the device code, never the completion
+  code.
+- **Same register as the screen-out exit:** the quiet `.exit-button`, and copy
+  that says it is final ("Once you return it you cannot take part again, even
+  on the device you started on"). The primary ask stays "go back to your
+  device".
+
+**Enforced:** `scripts/tests/device_lock_test.py` §H/H2/H3 (red without the
+change: the form, the 303 and the exit code), `scripts/tests/blockov_render_check.py`
+leg 5 (JavaScript off, a real tap at 320x568, the 303 caught before it leaves
+the machine, exit `-10` read back over REST).
+
+---
+
 ## After consent an excluded device is held on an overlay, not screened out — 2026-12-06
 
 Ported from the Experts study (commit 648d5ea, `common/devicelock.py`). The soft
@@ -32,9 +79,10 @@ page, GET and POST, before any page code runs.
   keeps the behaviour it was created with. *Rejected:* the Experts reading
   through the safe accessor (missing = the shipped default, on), which would
   change a running session's behaviour on deploy.
-- **No way off the overlay.** The only Prolific link for a device problem is the
+- ~~**No way off the overlay.** The only Prolific link for a device problem is the
   screen-out's request-return code; offering it mid-study would invite ending a
-  participation that is half done.
+  participation that is half done.~~ SUPERSEDED 2026-12-06 by the entry above:
+  on Prolific the overlay now offers that way out, as the quiet control.
 - **Not applied** once the exit code is no longer 0 (they may read their ending
   anywhere), nor before consent.
 - **`device_lock_switched` stays out of `tab_monitor_flag`.** Experts ranked a

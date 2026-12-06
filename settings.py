@@ -133,6 +133,15 @@ EXIT_CODES = dict(
                          #   fact, NOT a bot signal, so its OWN code; same gentle
                          #   treatment and the same shared return ending. NOT
                          #   touched by the bot_detection_armed off-switch.
+    # -7, -8 and -9 are HELD for the AI-detection port being merged separately;
+    # do not hand them out here. The next code is -10.
+    device_lock_left=-10,  # LEFT from the device-lock overlay after consent: on
+                         #   a device the allow-list excludes, they chose
+                         #   "End the study and go back to Prolific" instead of
+                         #   switching back (core/devicelock.py). Its own code,
+                         #   not -4: -4 is "turned away at entry", clearable
+                         #   before consent; this is after consent, final, and
+                         #   chosen by the participant.
 )
 
 # --- exit-code PRESENTATION (the experimenter dashboard reads this) ----------
@@ -198,6 +207,8 @@ EXIT_CODE_META = {
     # cell), so when='entry' is honest.
     'bot_return':    dict(label='Asked to return (bot check)', emoji='\U0001f501', kind='premature', when='entry'),
     'no_javascript': dict(label='No JavaScript (returned)',    emoji='\U0001f6ab', kind='premature', when='entry'),
+    # After consent, so 'started': they passed entry and may hold a cell.
+    'device_lock_left': dict(label='Left: wrong device', emoji='\U0001f4f2', kind='premature', when='started'),
 }
 
 # The two ENDED-EARLY groups, in display order, with the wording the monitor
@@ -335,7 +346,8 @@ PROLIFIC_CODE_KEYS = (
     'prolific_noconsent_code',   # declined consent -> request return
     'prolific_dq_quiz_code',     # comprehension DQ -> request return
     'prolific_dq_tab_code',      # tab-monitor DQ   -> request return
-    'prolific_device_code',      # device screen-out-> request return
+    'prolific_device_code',      # device screen-out-> request return (also the
+                                 #   device-lock overlay's way out, exit -10)
     # The two NEUTRAL bot-detection returns (asked-to-return, no penalty). Clean
     # returns, not DQs, but they still send a Prolific participant back with a
     # code, so they are owed and guarded exactly like the rest.
@@ -542,7 +554,10 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 35 -> 36 on 2026-12-06: the two branches above merged. Both had used 32 for
 # different files, so the merged tree takes a number above both and is
 # re-stamped once.
-STATIC_VERSION = '36'
+# 36 -> 37 on 2026-12-06: the device-lock overlay's way out (blockov.html gains
+# an optional one-button POST form; device_lock_page.html passes it). See
+# .claude/decisions/entry_and_identity.md.
+STATIC_VERSION = '37'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -1061,7 +1076,7 @@ SESSION_CONFIG_DEFAULTS = dict(
     # gets its own completion code'. A Prolific REQUEST_RETURN code actively
     # PROMPTS the participant to return the submission, which frees the place;
     # the bare researcher URL it replaces left the submission sitting in limbo.
-    prolific_device_code='DEVICE-XXXXXX_REPLACE',      # device screen-out
+    prolific_device_code='DEVICE-XXXXXX_REPLACE',      # device screen-out, and the device-lock way out (-10)
     # THE TWO NEUTRAL BOT-DETECTION RETURN CODES. Both are asked-to-return, no
     # penalty (NOT a DQ code): the welcome decoy and a wrong DOT-BI answer share
     # `prolific_bot_return_code` (-5, split by bot_detection_cause in the data),

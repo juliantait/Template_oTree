@@ -274,6 +274,7 @@ participant leaves early. Defined in `settings.EXIT_CODES`.
 | `-4` | screened_out | **General** "removed at entry, before the consent page" bucket. Set by the **device allow-list** (`prolific_allowed_devices`) and by any future entry gate. WHICH DEVICE was detected is in `participant_extra['screenout_cause']` — see below. The code is deliberately NOT device-specific: one bucket, split by cause. **NOT write-once** — see the note directly below. | `common.set_screened_out`, called by `before._apply_device_gate` |
 | `-5` | bot_return | **NEUTRAL asked-to-return, NOT a DQ.** A bot-detection ejector fired — the welcome decoy honeypot **or** a wrong DOT-BI answer. **Prolific only** (bucket A is inert in the lab), and only when the module is ARMED (`bot_detection_armed`). Split by `participant.bot_detection_cause` ∈ {`honeypot_welcome`, `dot_bi`} so the two populations stay apart in the data. Routes to the shared gentle `outro.NeutralReturn` screen (no penalty), NOT to the DQ-styled `Ended`. `bot_dotbi_passed=False` also records a DOT-BI failure. | `common.set_bot_return`, called by `before.welcome.before_next_page` (decoy) and `before.DotBiGate.before_next_page` (DOT-BI) |
 | `-6` | no_javascript | **NEUTRAL asked-to-return.** JavaScript was off at the DOT-BI gate, so the participant could not take the visual check — a **capability fact, not a bot signal**, so its own code and no cause. Same gentle `NeutralReturn` screen. Fires regardless of the arming off-switch (a disarmed session still owes a JS-less participant the friendly return). | `common.set_no_javascript`, called by `before.DotBiGate.before_next_page` |
+| `-10` | device_lock_left | **Left from the device-lock overlay, after consent.** On a device the allow-list excludes, they pressed "End the study and go back to Prolific" instead of going back to the device they started on, and were sent to Prolific with `prolific_device_code`. **Prolific only**, and only with a real device code. Final: opening the link again, on any device, shows `outro.Ended`. Their own code, not `-4`: `-4` is the clearable "turned away at entry" bucket, this is after consent and chosen. `-7` to `-9` are held for the AI-detection port, hence the gap. `participant_extra['device_lock_log']` ends with an `action: 'left'` entry. | `core/devicelock.leave_response`, called by `DeviceLockedPage.inner_dispatch` |
 
 > **ADDING A CODE IN A FORKED STUDY.** Add it to `settings.EXIT_CODES` and
 > describe it in `settings.EXIT_CODE_META` (label, emoji, `kind`, `when`) in the
@@ -300,7 +301,8 @@ participant leaves early. Defined in `settings.EXIT_CODES`.
 >   those, not from the exit code;
 > * after consent nothing here applies: the check never touches a participant
 >   past `participant.consent_submitted`. (The device LOCK after consent,
->   `device_lock_*`, writes no exit code: see the `before.Player` notes.)
+>   `device_lock_*`, writes no exit code, except `-10` for somebody who takes
+>   its way out: see the `before.Player` notes.)
 
 When you add an outcome, add it to `settings.EXIT_CODES` **and** this table —
 with the place that sets it. Every code in the table must be set by real code:
@@ -1001,14 +1003,17 @@ Fill in per-study fields as you build the task. The template ships with:
     added 2026-12-06). After consent, a request from a device the allow-list
     excludes gets a "Please continue on the device you started on" overlay
     instead of the page; NOTHING terminal is written, so it is never a reason
-    to exclude and never touches `exit_code` or the `screenout_*` fields.
+    to exclude and never touches `exit_code` or the `screenout_*` fields, UNLESS
+    the participant takes the overlay's way out (Prolific with a real device
+    code only): that writes exit code `-10` (`device_lock_left`), see the
+    exit-code table.
     Participant fields: `device_lock_switched` (True once a usable User-Agent
     after consent differed from the first usable one: a second device, or a
     browser that changed its string) and `device_lock_block_count` (page
     requests answered with the overlay; 0 with the shipped allow-list, which
     excludes nothing). `participant_extra['device_lock_log']` holds the first
     User-Agent after consent and every change (`{ts, ua, device, page, action:
-    'first'|'change', blocked}`, capped at 30, the first entry kept). A
+    'first'|'change'|'left', blocked}`, capped at 30, the first entry kept). A
     session created before the key runs without the lock (`common.flag`).
 - `intro.Player`: the quiz fields from `intro/quiz_items.py`,
   `num_failed_attempts`, `quiz_attempt_log` (every graded submission — see

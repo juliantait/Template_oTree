@@ -177,9 +177,17 @@ without touching the soft wall's rules:
   submit a page, start the round clock or report to the tab monitor. No exit
   code, no `screenout_*` field, no screen-out history entry. The allowed device
   continues at once.
-- **No way off the page.** The screen-out's way out carries a request-return
-  code; offering it here would invite somebody half-way through to end their
-  participation.
+- **A way off the page, on Prolific only** (Julian, 2026-12-06; until then
+  there was none). With `recruitment='prolific'` and a real
+  `prolific_device_code`, the overlay adds "If you cannot use that device ..."
+  and one quiet button, "End the study and go back to Prolific": a plain POST
+  form (works without JavaScript) that the lock answers itself, writing exit
+  code `-10` (`device_lock_left`) and a `left` log entry, then a 303 to the
+  device code's completion URL (`common.prolific_screenout_return_url`, the
+  screen-out's own builder). Honoured only on a request the lock is blocking.
+  Nothing in the lab, nor while the code is blank or a placeholder. A leaver
+  who opens the link again, on any device, is walked to `outro` Ended
+  (`common.removed_from_study`, `before._leaving_study`).
 - **Not applied** before consent (the screen-out's job), or once the exit code
   is no longer 0 (finished, ended, removed: they may read their ending
   anywhere).
@@ -187,7 +195,8 @@ without touching the soft wall's rules:
   monitored page (`participant_tab_monitor.MonitoredPage`) and by the `before`
   pages after consent (`ConfirmProlificID`, `TabMonitorAgree`, `DotBiGate`).
 - **Recorded:** `device_lock_switched`, `device_lock_block_count`,
-  `participant_extra['device_lock_log']` (CODEBOOK).
+  `participant_extra['device_lock_log']` (CODEBOOK), and exit code `-10` for
+  a leaver.
 - **Switch:** `prolific_device_lock=False` restores the old behaviour (the
   phone carries on). Read with `common.flag`: a session created before the key
   existed runs without the lock.
@@ -219,7 +228,7 @@ out.
 | `scripts/tests/device_gate_test.py` §B–C | an excluded type never sees consent, gets exit `-4` with the DETECTED type as its cause and copy written for that type; any type can be excluded; `unknown` is configurable like the rest |
 | `scripts/tests/screenout_softwall_test.py` §1–4 | verdict written immediately (closed tab still exports `-4`); cleared on returning from an accepted device with **both** verdicts in the history; re-screened on going back; a cleared participant completes as an ordinary `exit_code=1` |
 | `scripts/tests/screenout_softwall_test.py` §5 | a participant who consented on a computer and then switches to a phone is **never screened out**, whatever the allow-list says: with the lock off they complete on the phone; with it on the phone gets the overlay, the screen-out writes nothing, and the computer completes with exit 1 |
-| `scripts/tests/device_lock_test.py` | the device lock after consent: overlay instead of the page (GET and POST, nothing submitted), nothing terminal written, the allowed device continues, the default allow-list blocks nobody, an undetermined header is served and is not a switch, a finished participant is not blocked, the switch off and a frozen session without the key run without it |
+| `scripts/tests/device_lock_test.py` | the device lock after consent: overlay instead of the page (GET and POST, nothing submitted), nothing terminal written, the allowed device continues, the default allow-list blocks nobody, an undetermined header is served and is not a switch, a finished participant is not blocked, the switch off and a frozen session without the key run without it; the way out (§H): exit `-10` and a 303 to the device code, both devices walked to Ended afterwards, ignored on the allowed device, absent in the lab and with a placeholder code |
 | `scripts/tests/screenout_softwall_test.py` §6–7 | the way out is a real `<a href>` with no completion code and no `onclick`; re-entry after pressing it does not silently revive the row |
 | `scripts/tests/screenout_softwall_test.py` §8 | the asymmetry, both directions, side by side: the same unusable header allows a fresh participant and does **not** clear an already-screened one |
 | `scripts/tests/identity_test.py` | one row per id across re-entry, two tabs and case/whitespace variants; a clashing id claim is refused silently; a duplicate label that exists anyway does not 500; a rebound room orphans people |

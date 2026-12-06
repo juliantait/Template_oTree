@@ -60,6 +60,15 @@
                         has ended for you. Thank you for your time.
                     </p>
                 {% endif %}
+            {% elif reason == 'device_left' %}
+                {# LEFT from the device-lock overlay (exit -10, core/devicelock.py).
+                   They were sent to Prolific at once; they only see this page if
+                   they open the study link again, and it must not let them carry
+                   on after returning their submission. #}
+                <p class="section-text">
+                    You chose to end the study because you could not continue on
+                    the device you started on. Thank you for your time.
+                </p>
             {% else %}
                 {# The neutral fallback — deliberately says only what is
                    certainly true. It is also the second line of defence for a

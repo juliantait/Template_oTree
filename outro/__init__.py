@@ -152,6 +152,13 @@ def ending_reason(player) -> str:
     # record common.removed_from_study reads (extend BOTH together).
     if common.is_neutral_return(player.participant):
         return 'neutral_return'
+    # LEFT from the device-lock overlay (-10). They went straight to Prolific
+    # from the overlay; this page only meets them if they open the study link
+    # again. Can carry no other removal (the lock only acts while exit_code is
+    # 0), so its place in the order decides nothing. Same record as
+    # common.removed_from_study (extend BOTH together).
+    if common.left_from_device_lock(player.participant):
+        return 'device_left'
     return ''
 
 
@@ -217,6 +224,12 @@ def completion_link(player) -> str:
         if player.participant.vars.get('exit_code') == common.EXIT_CODES['no_javascript']:
             return PROLIFIC_COMPLETE_URL + str(common.cfg(config, 'prolific_nojs_code'))
         return PROLIFIC_COMPLETE_URL + str(common.cfg(config, 'prolific_bot_return_code'))
+    # LEFT from the device-lock overlay (-10): their own population's code is
+    # the device code, and its URL has ONE builder,
+    # common.prolific_screenout_return_url, which core/devicelock.py redirects
+    # them to. Called here rather than rebuilt, so there is still one builder.
+    if common.left_from_device_lock(player.participant):
+        return common.prolific_screenout_return_url(config)
     cause = dq_cause(player)
     if cause == 'tab_monitor':
         code = common.cfg(config, 'prolific_dq_tab_code')

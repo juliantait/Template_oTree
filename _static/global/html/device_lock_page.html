@@ -12,12 +12,13 @@
        continues where they were. Works without JavaScript: the overlay is the
        shared server partial (blockov.html, variant 'device'), rendered visible.
 
-       NO WAY OFF THE PAGE, deliberately: the screen-out page's way out carries
-       a request-return completion code, and returning the submission would END
-       a participation that is half done. See core/devicelock.py. #}
+       THE WAY OFF THE PAGE (Prolific with a real device code only; the
+       leave_* vars are empty otherwise and the partial renders no form): one
+       button that ends the study and goes back to Prolific, a plain POST the
+       lock answers itself. See core/devicelock.py, "A WAY OFF THE PAGE". #}
     {% include '_static/global/html/css_bundle.html' %}
 </head>
 <body class="blockov-page">
-{% include '_static/global/html/blockov.html' with blockov_variant='device' & blockov_title=device_title & blockov_text=device_text & blockov_text2=device_text2 & blockov_id='blockov-device' %}
+{% include '_static/global/html/blockov.html' with blockov_variant='device' & blockov_title=device_title & blockov_text=device_text & blockov_text2=device_text2 & blockov_id='blockov-device' & blockov_form_field=leave_field & blockov_form_note=leave_note & blockov_form_label=leave_label %}
 </body>
 </html>

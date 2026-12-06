@@ -456,6 +456,17 @@ def is_neutral_return(participant) -> bool:
         EXIT_CODES['bot_return'], EXIT_CODES['no_javascript'])
 
 
+def left_from_device_lock(participant) -> bool:
+    """True for a participant who took the way out on the device-lock overlay
+    (exit code -10, `device_lock_left`; set by core/devicelock.py).
+
+    ONE implementation, read by the downstream belt (`removed_from_study`), by
+    `before._leaving_study` and by `outro.ending_reason`, so the pages that skip
+    and the ending that speaks cannot disagree. Reads the durable exit code.
+    """
+    return participant.vars.get('exit_code') == EXIT_CODES['device_lock_left']
+
+
 # THE READER-FACING BOT VERDICT, mirroring tab_monitor_flag: one column an
 # analyst sorts instead of learning seven. Ordered least-to-most severe; the
 # order IS the semantics. Derived in ONE place from the raw columns, which stay
@@ -794,6 +805,11 @@ def removed_from_study(participant) -> bool:
         # screen-out and DQ flags are. outro.ending_reason reads the SAME records
         # for its copy cascade — extend BOTH when adding a mechanism.
         or is_neutral_return(participant)
+        # LEFT from the device-lock overlay (-10, core/devicelock.py). They are
+        # sent straight to Prolific, so nothing routes them; this belt is what
+        # walks them to outro.Ended if they open the study link again, on any
+        # device, instead of letting them carry on after returning.
+        or left_from_device_lock(participant)
     )
 
 

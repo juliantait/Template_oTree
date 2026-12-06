@@ -258,7 +258,8 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
   to an ending could never come back to consent). After consent the screen-out
   never applies again; instead the DEVICE LOCK (`prolific_device_lock`, shipped
   on, inert under the default list) serves an excluded device a "continue on the
-  device you started on" overlay in place of the page, ending nothing. The way out carries NO completion code, so their submission
+  device you started on" overlay in place of the page, ending nothing (on
+  Prolific it also offers a way out, exit `-10`). The way out carries NO completion code, so their submission
   stays open. Shipped permitting all four types, so by default the check does
   nothing — no participant-visible effect of any kind. `computer` covers laptops
   and desktops alike (a browser cannot distinguish them, so there is no `laptop`

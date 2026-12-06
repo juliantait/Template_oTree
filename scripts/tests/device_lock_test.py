@@ -22,6 +22,13 @@ towards the participant who must NOT be blocked.
   E  a participant who finished (exit 1) reads their ending on a phone;
   F  prolific_device_lock=False: the phone carries on (the old behaviour);
   G  a FROZEN session created before the key (key stripped): no lock, no 500.
+  H  THE WAY OUT (Prolific with a real device code): the overlay carries one
+     JS-free POST form; the POST records exit -10 (device_lock_left) and a
+     'left' log entry and 303s to the device code's completion URL; afterwards
+     neither device can carry on (both are walked to Ended, which links the
+     device code, never the completion code); the leave field on the ALLOWED
+     device's POST is ignored; no option in the lab or with a placeholder code,
+     and a forged leave POST there writes nothing.
 
 Run: python scripts/tests/device_lock_test.py     (no server needed)
 Exit 0 = all checks passed.
@@ -261,6 +268,88 @@ def main_test():
     r = walk(client, cg, DESKTOP, past_consent)
     r = client.get(path_of(r), headers=ua(PHONE))
     check(r.status_code == 200 and not is_overlay(r), 'frozen: the phone gets the page, no 500')
+
+    section_h(client)
+
+
+DEVICE_CODE = 'DEVICE-H7K2Q9'
+LEAVE = {'devicelock_leave': '1'}
+LEAVE_URL = 'https://app.prolific.com/submissions/complete?cc=' + DEVICE_CODE
+
+
+def section_h(client):
+    from settings import EXIT_CODES
+    section('H. the way out: return to Prolific from the overlay')
+    sh = ot.create_session('prolific', num_participants=3, modified_session_config_fields={
+        'prolific_allowed_devices': ['computer'], 'prolific_device_code': DEVICE_CODE,
+        'prolific_cc_code': 'COMP-H7K2Q9'})
+    ch, ci, cj = ot.participant_codes(sh)
+    r = walk(client, ch, DESKTOP, past_consent)
+    here = path_of(r)
+    r = client.get(here, headers=ua(PHONE))
+    html = r.text
+    text = visible_text(html)
+    check(is_overlay(r), 'prolific + real code: the phone still gets the overlay')
+    check('If you cannot use that device, press the button below.' in text
+          and 'Once you return it you cannot take part again' in text,
+          'the overlay offers the way out and says it is final')
+    check(html.count('<form') == 1 and 'method="post"' in html
+          and 'name="devicelock_leave"' in html and 'class="exit-button"' in html
+          and 'End the study and go back to Prolific' in text,
+          'one plain POST form: the leave field and a quiet .exit-button (no script needed)')
+    check('otree-live' not in html and 'prolific.com' not in html,
+          'still no live socket, and no URL printed on the page (the server redirects)')
+    v = ot.participant_vars(ch)
+    check(v.get('exit_code') == 0, 'showing the option writes nothing (exit code 0)')
+
+    r = client.post(here, data=LEAVE, allow_redirects=False, headers=ua(PHONE))
+    check(r.status_code == 303 and r.headers.get('location') == LEAVE_URL,
+          f"leave POST: 303 to the device code's completion URL ({r.status_code} {r.headers.get('location')})")
+    v = ot.participant_vars(ch)
+    check(v.get('exit_code') == EXIT_CODES['device_lock_left'] == -10,
+          f"leave POST: exit code -10 device_lock_left ({v.get('exit_code')})")
+    check(v.get('screenout_active') is False, 'and it is not a screen-out')
+    log = extra(v).get('device_lock_log') or []
+    check(log and log[-1].get('action') == 'left' and log[-1].get('device') == 'phone',
+          f"the log ends with a 'left' entry from the phone ({log[-1:] if log else log})")
+
+    for name, agent in (('phone', PHONE), ('computer', DESKTOP)):
+        r = client.get(here, headers=ua(agent), allow_redirects=True)
+        r = walk(client, ch, agent, lambda p: False, resp=r)
+        page = page_name_of(path_of(r))
+        t = visible_text(r.text)
+        check(page == 'Ended' and 'could not continue on the device you started on' in t,
+              f'after leaving, the {name} is walked to Ended with its own sentence ({page})')
+        check(DEVICE_CODE in r.text and 'COMP-H7K2Q9' not in r.text,
+              f'{name}: Ended links the device code, never the completion code')
+    check(ot.participant_vars(ch).get('exit_code') == -10, 'the exit code stays -10')
+
+    section('H2. the leave field on the ALLOWED device is ignored')
+    r = walk(client, ci, DESKTOP, past_consent)
+    here = path_of(r)
+    page_before = page_name_of(here)
+    data = dict(payload_for(page_before, ci), **LEAVE)
+    r = client.post(here, data=data, allow_redirects=False, headers=ua(DESKTOP))
+    check(r.status_code in (302, 303) and 'prolific.com' not in (r.headers.get('location') or ''),
+          f"the computer's POST is a normal page submit ({r.status_code} {r.headers.get('location')})")
+    check(ot.participant_vars(ci).get('exit_code') == 0, 'and records no leave (exit code 0)')
+
+    section('H3. no way out in the lab or with a placeholder code')
+    for label, cfg_name, fields in (
+            ('lab', 'lab', {}),
+            ('placeholder code', 'prolific', {'prolific_device_code': 'DEVICE-XXXXXX_REPLACE'})):
+        sx = ot.create_session(cfg_name, num_participants=1, modified_session_config_fields=dict(
+            prolific_allowed_devices=['computer'], **fields))
+        cx = ot.participant_codes(sx)[0]
+        r = walk(client, cx, DESKTOP, past_consent)
+        here = path_of(r)
+        r = client.get(here, headers=ua(PHONE))
+        check(is_overlay(r) and '<form' not in r.text
+              and 'If you cannot use that device' not in visible_text(r.text),
+              f'{label}: the overlay, with no way-out form and no way-out copy')
+        r = client.post(here, data=LEAVE, allow_redirects=False, headers=ua(PHONE))
+        check(r.status_code == 200 and is_overlay(r) and ot.participant_vars(cx).get('exit_code') == 0,
+              f'{label}: a forged leave POST gets the overlay and writes nothing (HTTP {r.status_code})')
 
 
 if __name__ == '__main__':

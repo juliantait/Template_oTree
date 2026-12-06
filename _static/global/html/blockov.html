@@ -6,6 +6,13 @@
    Include with:
      {% include '_static/global/html/blockov.html' with blockov_variant='device' & blockov_title='...' & blockov_text='...' %}
    Optional: blockov_text2 (a second paragraph), blockov_id (default 'blockov').
+   Optional ACTION, the server twin of BlockOv.show's `action`: blockov_form_field
+   (the name of the one hidden field), blockov_form_label (the button) and
+   blockov_form_note (a paragraph above it). It is a plain POST form to the
+   page's own URL, so it works with JavaScript off; the caller's server code
+   decides what the POST does (the device lock's way out, core/devicelock.py).
+   The button is the quiet .exit-button: an action here never dismisses, and an
+   irreversible one must not look like the way forward.
    Variants: 'excluded' (red), 'device' (amber edge), 'neutral' (blue edge).
 
    Rendered VISIBLE, fixed over the whole window, with no close control, and it
@@ -18,5 +25,14 @@
     <h2 class="blockov__title" id="blockov-title">{{ blockov_title|escape }}</h2>
     <p class="blockov__text">{{ blockov_text|escape }}</p>
     {% if is_defined('blockov_text2') and blockov_text2 %}<p class="blockov__text">{{ blockov_text2|escape }}</p>{% endif %}
+    {% if is_defined('blockov_form_field') and blockov_form_field %}
+    {% if is_defined('blockov_form_note') and blockov_form_note %}<p class="blockov__text">{{ blockov_form_note|escape }}</p>{% endif %}
+    <div class="blockov__actions">
+      <form method="post">
+        <input type="hidden" name="{{ blockov_form_field|escape }}" value="1">
+        <button type="submit" class="exit-button">{{ blockov_form_label|escape }}</button>
+      </form>
+    </div>
+    {% endif %}
   </div>
 </div>

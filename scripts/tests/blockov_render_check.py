@@ -18,6 +18,11 @@ channel and one blocking overlay").
      short 320x568 phone: the server-rendered overlay is visible and covers the
      viewport, its title and copy are readable, the box stays reachable (inside
      the viewport, or the overlay scrolls to it), and the page carries no form.
+  5  THE WAY OUT on that page (a Prolific session with a real device code),
+     JAVASCRIPT DISABLED, on the short 320x568 phone: the quiet button is
+     visible and reachable (scrolled to inside the overlay if need be), a real
+     tap navigates to the device code's Prolific URL (the request is caught,
+     nothing leaves the machine), and the server recorded exit code -10.
 
 Screenshots: _ai/screenshots/blockov/ (gitignored).
 
@@ -40,7 +45,8 @@ os.environ.setdefault('SCREEN_LOCK_SHOTS', SHOTS)
 import requests  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-from screen_lock_test import Server, _failures, api_session, check, participant_codes, section  # noqa: E402
+from screen_lock_test import (Server, _failures, api_session, check, participant_codes,  # noqa: E402
+                              participant_vars, section)  # noqa: E402
 
 HOSTILE = '<img id="injected" src="x" onerror="window.__pwned=1">Hi'
 AMBER = 'rgb(217, 138, 0)'
@@ -177,6 +183,57 @@ def scenario_device_page(browser, url, label, vp):
     ctx.close()
 
 
+LEAVE_CODE = 'DEVICE-R3ND3R'
+
+
+def scenario_leave(browser, server, url, scode, pcode, label, vp):
+    section(f'5. the way out, JavaScript OFF, phone {label}')
+    ctx = browser.new_context(viewport=vp, user_agent=PHONE_UA, java_script_enabled=False,
+                              is_mobile=True, has_touch=True)
+    # Playwright does not route the TARGET of a redirect, so the leave POST is
+    # caught on its way to OUR server: fetched without following, its 303 kept,
+    # and a stub page served in its place. Nothing reaches Prolific; the guard
+    # route below would record it if anything tried.
+    posts, outside = [], []
+
+    def catch_leave(route):
+        if route.request.method != 'POST':
+            return route.continue_()
+        resp = route.fetch(max_redirects=0)
+        posts.append((resp.status, resp.headers.get('location'), route.request.post_data))
+        route.fulfill(status=200, content_type='text/html', body='<p>left: stub</p>')
+    ctx.route(f'{server.base}/p/**', catch_leave)
+    ctx.route('https://app.prolific.com/**', lambda r: (outside.append(r.request.url), r.abort()))
+    page = ctx.new_page()
+    page.goto(url)
+    page.wait_for_load_state('load')
+    btn = page.locator('#blockov-device button.exit-button')
+    if not check(btn.count() == 1, f'{label}: the overlay carries the one way-out button'):
+        ctx.close()
+        return
+    btn.scroll_into_view_if_needed()
+    m = page.evaluate("""() => { const b = document.querySelector('#blockov-device button.exit-button')
+        .getBoundingClientRect(); const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        return {t: b.top, b: b.bottom, l: b.left, r: b.right, w: b.width, h: b.height,
+                vw: innerWidth, vh: innerHeight, hit: !!(at && at.closest('button.exit-button'))}; }""")
+    check(m['t'] >= 0 and m['b'] <= m['vh'] and m['l'] >= 0 and m['r'] <= m['vw'] and m['h'] >= 30,
+          f'{label}: the button is on screen and tappable-sized ({m})')
+    check(m['hit'], f'{label}: nothing covers the button at its centre')
+    page.screenshot(path=os.path.join(SHOTS, f'device_lock_leave_{label}.png'))
+    btn.tap()
+    page.wait_for_selector('text=left: stub', timeout=15000)
+    check(len(posts) == 1 and posts[0][2] == 'devicelock_leave=1',
+          f'{label}: the tap sent one POST carrying only the leave field ({posts})')
+    check(posts and posts[0][0] == 303
+          and posts[0][1] == 'https://app.prolific.com/submissions/complete?cc=' + LEAVE_CODE,
+          f"{label}: answered 303 (a GET at Prolific, never a repeated POST) to the device code's URL"
+          f" ({posts[:1]})")
+    check(not outside, f'{label}: nothing was sent to Prolific itself ({outside})')
+    code = participant_vars(server, scode, ['exit_code']).get(pcode, {}).get('exit_code')
+    check(code == -10, f'{label}: the server recorded exit code -10 ({code})')
+    ctx.close()
+
+
 def main():
     server = Server()
     try:
@@ -193,6 +250,11 @@ def main():
             lurl = past_consent(server, participant_codes(server, locked)[0])
             scenario_device_page(browser, lurl, '390x844', {'width': 390, 'height': 844})
             scenario_device_page(browser, lurl, '320x568', {'width': 320, 'height': 568})
+            out = api_session(server, 'prolific', 1, prolific_allowed_devices=['computer'],
+                              prolific_device_code=LEAVE_CODE)
+            ocode = participant_codes(server, out)[0]
+            scenario_leave(browser, server, past_consent(server, ocode), out, ocode,
+                           '320x568', {'width': 320, 'height': 568})
             browser.close()
     finally:
         server.destroy()

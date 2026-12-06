@@ -424,8 +424,12 @@ def _leaving_study(player) -> bool:
     tab-monitor agreement, the DOT-BI gate itself) skip themselves for them,
     exactly as they do for a decliner or a screen-out.
     """
+    # Somebody who LEFT from the device-lock overlay (-10) is out too: the
+    # `before` pages after consent are under the lock, so a participant can
+    # leave from one of them and then open the link again on any device.
     return (common.is_screened_out(player.participant)
             or common.is_neutral_return(player.participant)
+            or common.left_from_device_lock(player.participant)
             or _declined_consent(player))
 
 

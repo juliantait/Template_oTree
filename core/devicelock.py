@@ -18,10 +18,11 @@ excludes:
     the SCREEN-OUT; this is a different, non-terminal mechanism;
   * gets, INSTEAD of the study page, a minimal page whose only content is the
     shared blocking overlay (`blockov`, variant 'device'): "Please continue on
-    the device you started on". No form, no live socket, no page script of its
-    own, so the excluded device cannot submit a page, start the round clock or
-    send a tab-monitor report. A POST is answered the same way and NEVER reaches
-    the page's form handling. Works with JavaScript off;
+    the device you started on". No page form (on Prolific only the one-button
+    leave form below), no live socket, no page script of its own, so the
+    excluded device cannot submit a page, start the round clock or send a
+    tab-monitor report. A POST is answered the same way and NEVER reaches the
+    page's form handling. Works with JavaScript off;
   * the same link on the allowed device works again at once: the check is per
     request and stores nothing that blocks.
 
@@ -32,20 +33,35 @@ ever excluded, so the lock has no participant-visible effect until a study
 narrows the list. It never blocks a participant whose exit code is no longer 0
 (finished, ended, removed): they may read their ending on any device.
 
-NO WAY OFF THE PAGE, deliberately. The screen-out page's way out carries a
-request-return completion code (`prolific_device_code`); offering it here would
-invite somebody who is half-way through to end their participation. The page
-asks them to go back to their device; their place is kept.
+A WAY OFF THE PAGE, ON PROLIFIC ONLY (Julian, 2026-12-06; until then there was
+none, deliberately). Somebody who genuinely cannot get back to the device they
+started on was stuck: no way to tell Prolific, their place held until it timed
+out. So when the session is a Prolific study with a real `prolific_device_code`,
+the overlay also says "If you cannot use that device" and carries one button,
+"End the study and go back to Prolific". It is a plain POST form (works with
+JavaScript off) whose only field is LEAVE_FIELD; `leave_response` records exit
+code -10 (`device_lock_left`) and a 'left' entry in the log, then redirects
+(303) to the completion URL from `common.prolific_screenout_return_url`, the ONE
+builder of the device code's URL, which the screen-out page's way out uses too.
+The device code because the reason on Prolific's side is the same (this device
+cannot do the study); the exit code keeps the two populations apart in the data.
+No option in the lab, nor while the code is blank or still the placeholder: a
+participant must never be sent to a URL that pays nobody. The button is the
+quiet `.exit-button` and the copy says it is final, as on the screen-out page.
+The leave is honoured ONLY on a request the lock is blocking: a stray field on
+the allowed device's POST is ignored and the page proceeds normally.
 
 RECORDED (seeded in `common.init_participant`; nothing is a reason to exclude):
   device_lock_switched      True once a usable User-Agent after consent differs
                             from the first usable one seen after consent (a
                             second device, or a browser that changed its string)
-  device_lock_block_count   page requests answered with the overlay
+  device_lock_block_count   page requests answered with the overlay (the
+                            leave POST is one of them)
+  exit_code -10             `device_lock_left`: took the way out above
   participant_extra['device_lock_log']
                             the first User-Agent after consent and every change:
-                            [{ts, ua, device, page, action: 'first'|'change',
-                              blocked}], capped at 30, the first entry kept
+                            [{ts, ua, device, page, action: 'first'|'change'
+                              |'left', blocked}], capped at 30, the first entry kept
 
 SWITCH: session config `prolific_device_lock` (shipped True). Read with
 `common.flag`, so a session created before the key existed runs WITHOUT the lock
@@ -67,6 +83,14 @@ _UA_TRUNC = common.SCREENOUT_UA_TRUNC
 
 TITLE = 'Please continue on the device you started on'
 TEXT2 = 'Close this page and open the study again on the device you started on.'
+
+# The way out (Prolific only; see the module docstring).
+LEAVE_FIELD = 'devicelock_leave'
+LEAVE_NOTE = ('If you cannot use that device, press the button below. This ends '
+              'the study for you and takes you back to Prolific, where you will be '
+              'asked to return your submission. Once you return it you cannot take '
+              'part again, even on the device you started on.')
+LEAVE_LABEL = 'End the study and go back to Prolific'
 
 
 def text_for(detected):
@@ -136,15 +160,64 @@ def check(page):
         return False
 
 
+def leave_url(config) -> str:
+    """Where the way out goes, or '' when this session offers none: not a
+    Prolific study, or `prolific_device_code` blank or still the placeholder.
+    Never raises ('' on failure: no option is the safe direction)."""
+    try:
+        from settings import is_placeholder
+        if not common.is_prolific(config):
+            return ''
+        code = str(common.cfg(config, 'prolific_device_code') or '').strip()
+        if not code or is_placeholder(code):
+            return ''
+        return common.prolific_screenout_return_url(config)
+    except Exception:
+        return ''
+
+
+def leave_response(page):
+    """On a BLOCKED POST carrying LEAVE_FIELD in a session that offers the way
+    out: record the leave and return the redirect to Prolific. Otherwise None
+    (the caller serves the overlay). The URL is decided BEFORE anything is
+    written, so a session without one never records a leave."""
+    data = page._form_data
+    if data is None or not data.get(LEAVE_FIELD):
+        return None
+    url = leave_url(page.session.config)
+    if not url:
+        return None
+    from starlette.responses import RedirectResponse
+    participant = page.participant
+    common.set_exit_code(participant, common.EXIT_CODES['device_lock_left'])
+    try:
+        ua = str(page.request.headers.get('user-agent', '') or '')[:_UA_TRUNC]
+        log = list(common.extra_get(participant, LOG_KEY) or [])
+        log.append(dict(ts=int(time.time()), ua=ua, device=common.classify_device(ua),
+                        page=type(page).__name__, action='left', blocked=True))
+        if len(log) > _LOG_MAX:
+            log = log[:1] + log[-(_LOG_MAX - 1):]
+        common.extra_set(participant, LOG_KEY, log)
+    except Exception:
+        pass   # the exit code is the record; the log entry is detail
+    # 303, NOT starlette's default 307: a 307 would repeat the POST at Prolific.
+    return RedirectResponse(url, status_code=303)
+
+
 def blocked_response(page):
     """The minimal overlay page (an HTMLResponse)."""
     from otree.templating import render
     from settings import STATIC_VERSION
     device = common.classify_device(page.request.headers.get('user-agent', ''))
+    can_leave = bool(leave_url(page.session.config))
     return render('_static/global/html/device_lock_page.html', dict(
         # css_bundle.html reads C.STATIC_VERSION; this page has no app C.
         C=types.SimpleNamespace(STATIC_VERSION=STATIC_VERSION),
-        device_title=TITLE, device_text=text_for(device), device_text2=TEXT2))
+        device_title=TITLE, device_text=text_for(device), device_text2=TEXT2,
+        # Empty strings switch the partial's form off (lab, placeholder code).
+        leave_field=LEAVE_FIELD if can_leave else '',
+        leave_note=LEAVE_NOTE if can_leave else '',
+        leave_label=LEAVE_LABEL if can_leave else ''))
 
 
 class DeviceLockedPage(Page):
@@ -159,6 +232,10 @@ class DeviceLockedPage(Page):
         # device can never submit. check() never raises; False = serve normally.
         if check(self):
             try:
+                if request.method == 'POST':
+                    left = leave_response(self)
+                    if left is not None:
+                        return left
                 return blocked_response(self)
             except Exception:
                 pass   # the overlay page failed to render: serve the page

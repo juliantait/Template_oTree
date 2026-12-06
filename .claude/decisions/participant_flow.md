@@ -116,7 +116,7 @@ Decided by Julian. Five endings, five codes, one per population:
 | `prolific_noconsent_code` | declined consent | request return |
 | `prolific_dq_quiz_code` | comprehension DQ | request return |
 | `prolific_dq_tab_code` | tab-monitor DQ | request return |
-| `prolific_device_code` | device screen-out | request return |
+| `prolific_device_code` | device screen-out (and, since 2026-12-06, the device-lock overlay's way out, exit `-10`; see entry_and_identity.md) | request return |
 
 **Why not one shared `DQ-` code, which is what this replaces.** A shared code
 **collapses two populations irreversibly, on a system we do not own.** Once a

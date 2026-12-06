@@ -36,7 +36,7 @@ The project root holds the four oTree apps plus a small set of top-level items:
 | `core/dot_bi.py` | the dot-counting bot-detection challenge (with `_static/global/js/dot_bi.js`). |
 | `core/health.py` | the unauthenticated `/health` route a deploy gate reads. |
 | `core/otree_routes.py` | the one implementation that appends extra routes (dashboard, /health, Download data) to oTree's app. |
-| `core/devicelock.py` | the device lock after consent: an excluded device (the entry allow-list's own predicate) gets a "continue on the device you started on" overlay page instead of the study page, ending nothing (`DeviceLockedPage`, inherited by every monitored page). |
+| `core/devicelock.py` | the device lock after consent: an excluded device (the entry allow-list's own predicate) gets a "continue on the device you started on" overlay page instead of the study page, ending nothing (`DeviceLockedPage`, inherited by every monitored page); on Prolific the overlay also offers a way out (exit `-10`). |
 | `core/livechannel.py` | the shared live channel: message types other features register on every monitored page's live socket (answered before the tab monitor), and the one page-index helper that tells a stale tab apart. |
 | `core/page_clock.py` | the server-side round clock: `TimedPage`, the time limit a reload cannot reset (with `_static/global/js/page_clock.js` and `_static/global/html/round_topbar.html`). |
 | `core/participant_tab_monitor.py` | the participant-side tab-monitor page bases and their boot guard. |
