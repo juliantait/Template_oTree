@@ -22,7 +22,7 @@ completion codes, DEBUG still on, testing loosenings) — run both.
 |---|---|---|
 | **Asks** | is this *configuration* safe to launch? | will the *running study* survive being upgraded to this code? |
 | **Kind** | static, config only, no server, instant | dynamic: boots a real `otree prodserver` and drives real HTTP |
-| **Catches** | `REPLACE_*` completion codes, `DEBUG` still on, `quiz_verify=False` left in, `OTREE_AUTH_LEVEL` not locked to `STUDY`, a **drifted experimenter dashboard** (renamed `URL_BASE`, a `vars_for_admin_report` that raises, routes that fail to install) | a page that 500s for a participant whose state predates the new code; a missing DB column; a page that 500s with JS-produced hidden fields empty |
+| **Catches** | `REPLACE_*` completion codes, `DEBUG` still on, `quiz_verify=False` left in, a tester switch (`settings.TESTER_SWITCHES`) on without its `ALLOW_*` waiver, `OTREE_AUTH_LEVEL` not locked to `STUDY`, a **drifted experimenter dashboard** (renamed `URL_BASE`, a `vars_for_admin_report` that raises, routes that fail to install) | a page that 500s for a participant whose state predates the new code; a missing DB column; a page that 500s with JS-produced hidden fields empty |
 | **Run it** | in the target environment, before opening a study to participants | before every deploy that lands on a database with participants in it |
 
 Neither replaces the other: pre-launch cannot detect a broken upgrade path, and

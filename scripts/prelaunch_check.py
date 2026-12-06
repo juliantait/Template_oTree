@@ -359,11 +359,11 @@ def main(argv):
         return stamp_assets()
 
     print(build_line())
-    # The acknowledged disarmed-bot waiver (§7), if the explicit override is set.
-    # Printed so a disarmed-but-allowed launch names the waiver in the CI/launch
-    # record rather than passing silently. Worded once in settings.
-    waiver = settings._disarmed_waiver_line()
-    if waiver:
+    # The acknowledged tester-switch waivers (settings.TESTER_SWITCHES: the
+    # bot-detection disarm and any a study adds), one line per waived
+    # switch that a config uses. Printed so a waived launch names the waiver in
+    # the CI/launch record rather than passing silently. Worded once in settings.
+    for waiver in settings._tester_waiver_lines():
         print(waiver)
     problems = (settings._prelaunch_problems() + lab_module_problems()
                 + asset_problems() + auth_level_problems()

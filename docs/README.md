@@ -45,7 +45,11 @@ module on. `.claude/reference/parameters.md` has the full parameter table.
 Run **`python3 scripts/prelaunch_check.py`**. It is the static config guard, it
 takes a second, and it fails on the things that actually go wrong: completion
 codes still set to `REPLACE_*`, `DEBUG` still on, testing loosenings left in
-(`quiz_verify=False`). It also prints on every server start, so you cannot miss
+(`quiz_verify=False`), and any **tester switch** still on (`settings.TESTER_SWITCHES`:
+values testers may use in a real run, such as `bot_detection_armed=False`). A
+deliberate test-phase launch waives one with its own variable, for example
+`ALLOW_DISARMED_BOT_DETECTION=1`, and the check then prints a waiver line naming
+it. It also prints on every server start, so you cannot miss
 it. Its first line names the build it is clearing for launch — information
 only; a missing build stamp never fails it (§7).
 

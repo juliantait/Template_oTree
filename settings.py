@@ -1385,45 +1385,126 @@ SECRET_KEY = os.environ.get('OTREE_SECRET_KEY', 'dev-secret-key-change-me')
 # axes; the env derivation must never be overridden with a hardcoded value.)
 
 
-def _allow_disarmed_bot_detection() -> bool:
-    """Is the explicit disarmed-launch waiver set in the environment?
+# TESTER SWITCHES: the ONE list of session-config keys that testers may turn on
+# (or off) in a real, production-mode run, and that a real launch must not
+# carry by accident. Each is a REMINDER, not a ban: the prelaunch check fails
+# while any config holds the testing value, and the named ALLOW_* variable in
+# the launch environment waives it, printing a waiver line instead, so a
+# deliberate test-phase launch names the waiver in its record. Why one list and
+# not one hand-written block per switch: .claude/decisions/settings_and_parameters.md
+# ("Tester switches are one registry").
+#
+# A switch belongs here when it (1) works in production, so DEBUG cannot catch
+# it the way it catches quiz_verify=False, and (2) changes what a participant
+# sees or what can screen them out, so a forgotten one would quietly change the
+# real study. A study-design choice (screen_lock, pilot_feedback for a pilot)
+# does not belong here: a launch with it is not a mistake.
+#
+# Fields: key (the session-config key), launch_value (what a real launch must
+# have; also what a config without the key reads), waiver_env (the ALLOW_*
+# variable), must_be (the "MUST BE ..." text) and waiver (the printed line when
+# waived; {configs} is replaced with the config names). A fork adds its own
+# testing-phase switches here; nothing else needs to change.
+TESTER_SWITCHES = (
+    dict(
+        key='bot_detection_armed',
+        launch_value=True,
+        waiver_env='ALLOW_DISARMED_BOT_DETECTION',
+        must_be=('True — a disarmed launch ships the bot-detection ejectors OFF '
+                 '(no welcome-decoy / DOT-BI screen-out). If this is a '
+                 'deliberate bot-testing launch, acknowledge it explicitly by '
+                 'setting ALLOW_DISARMED_BOT_DETECTION=1 in the launch '
+                 'environment; otherwise arm it (the shipped default)'),
+        waiver=('[prelaunch] WAIVER: bot-detection ejectors DISARMED for '
+                'config(s) {configs} — acknowledged via '
+                'ALLOW_DISARMED_BOT_DETECTION=1. The active ejectors will NOT '
+                'screen anyone out (deliberate: this is a bot-testing launch).'),
+    ),
+)
 
-    The one, visible acknowledgement that turns the disarmed-launch hard-stop
-    below into a printed waiver line instead. Deliberately an env var and not a
-    config key: it must read as a decision in the launch record ("we ran this
-    disarmed on purpose"), never as a silent config value somebody could leave
-    set. Read from the environment for the same reason OTREE_AUTH_LEVEL is — run
-    the checks in the environment you will launch in.
+
+def _tester_switch(key):
+    """The TESTER_SWITCHES entry for `key` (KeyError for an unknown key)."""
+    for switch in TESTER_SWITCHES:
+        if switch['key'] == key:
+            return switch
+    raise KeyError(key)
+
+
+def _tester_switch_waived(switch) -> bool:
+    """Is this switch's ALLOW_* waiver set in the environment?
+
+    Deliberately an env var and not a config key: it must read as a decision in
+    the launch record ("we ran this on purpose"), never as a silent config
+    value somebody could leave set. Read from the environment for the same
+    reason OTREE_AUTH_LEVEL is: run the checks in the environment you will
+    launch in. Only the exact value '1' waives.
     """
-    return os.environ.get('ALLOW_DISARMED_BOT_DETECTION') == '1'
+    return os.environ.get(switch['waiver_env']) == '1'
+
+
+def _tester_switch_configs(switch):
+    """Names of configs whose EFFECTIVE value differs from the launch value.
+
+    Effective = SESSION_CONFIG_DEFAULTS merged under the entry, as oTree merges
+    them; a key missing from both reads as the launch value. Every config is
+    checked, whatever DEBUG and recruitment say, because a testing value in a
+    REAL run is the danger whichever study type it is.
+    """
+    names = []
+    for cfg in SESSION_CONFIGS:
+        eff = {**SESSION_CONFIG_DEFAULTS, **cfg}
+        if eff.get(switch['key'], switch['launch_value']) != switch['launch_value']:
+            names.append(cfg['name'])
+    return names
+
+
+def _tester_switch_problems():
+    """(label, current, must_be) per config holding a tester switch's testing
+    value, for every switch whose waiver is NOT set."""
+    problems = []
+    for switch in TESTER_SWITCHES:
+        if _tester_switch_waived(switch):
+            continue
+        for cfg in SESSION_CONFIGS:
+            if cfg['name'] in _tester_switch_configs(switch):
+                eff = {**SESSION_CONFIG_DEFAULTS, **cfg}
+                problems.append((f"config {cfg['name']!r} {switch['key']}",
+                                 eff.get(switch['key']), switch['must_be']))
+    return problems
+
+
+def _tester_waiver_lines():
+    """The acknowledged-waiver lines to print, one per waived switch that some
+    config actually uses. Shared by the boot banner and
+    scripts/prelaunch_check.py, so each waiver is worded once and named in every
+    launch record."""
+    lines = []
+    for switch in TESTER_SWITCHES:
+        configs = _tester_switch_configs(switch)
+        if configs and _tester_switch_waived(switch):
+            lines.append(switch['waiver'].format(configs=', '.join(configs)))
+    return lines
+
+
+# The bot-detection names, kept as thin views of the registry entry above
+# (bot_detection_test.py §7 and the screening decision log name them).
+def _allow_disarmed_bot_detection() -> bool:
+    """Is ALLOW_DISARMED_BOT_DETECTION=1 set? (TESTER_SWITCHES entry.)"""
+    return _tester_switch_waived(_tester_switch('bot_detection_armed'))
 
 
 def _disarmed_bot_configs():
-    """Names of configs shipping the bot-detection ejectors DISARMED.
-
-    A config is disarmed when its EFFECTIVE `bot_detection_armed` is False. The
-    default is True (armed), so only a config that explicitly set it to False
-    appears here — and it does so regardless of DEBUG and of recruitment,
-    because a disarmed REAL run is dangerous whatever the study type.
-    """
-    disarmed = []
-    for cfg in SESSION_CONFIGS:
-        eff = {**SESSION_CONFIG_DEFAULTS, **cfg}
-        if eff.get('bot_detection_armed', True) is False:
-            disarmed.append(cfg['name'])
-    return disarmed
+    """Names of configs shipping the bot-detection ejectors DISARMED."""
+    return _tester_switch_configs(_tester_switch('bot_detection_armed'))
 
 
 def _disarmed_waiver_line():
-    """The acknowledged-waiver line to print when a disarmed launch is allowed,
-    or None. Shared by the boot banner and scripts/prelaunch_check.py so the
-    waiver is worded once and named in every launch record."""
-    disarmed = _disarmed_bot_configs()
-    if disarmed and _allow_disarmed_bot_detection():
-        return ("[prelaunch] WAIVER: bot-detection ejectors DISARMED for "
-                f"config(s) {', '.join(disarmed)} — acknowledged via "
-                "ALLOW_DISARMED_BOT_DETECTION=1. The active ejectors will NOT "
-                "screen anyone out (deliberate: this is a bot-testing launch).")
+    """The disarmed-bot waiver line when it applies, else None."""
+    switch = _tester_switch('bot_detection_armed')
+    configs = _tester_switch_configs(switch)
+    if configs and _tester_switch_waived(switch):
+        return switch['waiver'].format(configs=', '.join(configs))
     return None
 
 
@@ -1440,21 +1521,14 @@ def _prelaunch_problems():
     # disarmed launch must FAIL LOUDLY here — NOT the soft advisory line
     # quiz_verify gets. It is DELIBERATELY OVERRIDABLE: the explicit
     # ALLOW_DISARMED_BOT_DETECTION=1 acknowledgement turns the failure into the
-    # printed waiver line (_disarmed_waiver_line) and lets the run proceed. This
+    # printed waiver line (_tester_waiver_lines) and lets the run proceed. This
     # loud-and-overridable behaviour is the INTENDED design — do not soften it to
     # an advisory (a forgotten disarm would then ship a wide-open study) and do
     # not harden it into an unskippable gate (a disarmed study-mode session with
     # AI agents is a thing we must be able to run on purpose). Fires regardless of
-    # DEBUG and of recruitment.
-    if not _allow_disarmed_bot_detection():
-        for name in _disarmed_bot_configs():
-            problems.append(
-                (f"config {name!r} bot_detection_armed", False,
-                 'True — a disarmed launch ships the bot-detection ejectors OFF '
-                 '(no welcome-decoy / DOT-BI screen-out). If this is a '
-                 'deliberate bot-testing launch, acknowledge it explicitly by '
-                 'setting ALLOW_DISARMED_BOT_DETECTION=1 in the launch '
-                 'environment; otherwise arm it (the shipped default)'))
+    # DEBUG and of recruitment. EVERY TESTER SWITCH FOLLOWS THE SAME RULE: they
+    # are one registry (TESTER_SWITCHES above), the disarm its first entry.
+    problems.extend(_tester_switch_problems())
 
     # EXIT_CODE_META parity, and the ASYMMETRY is the point (see the table).
     # A CODE WITH NO META IS FINE — it renders on the documented fallbacks, and
@@ -1555,10 +1629,10 @@ def _check_prelaunch():
     # is also how provenance is turned "off" — a build with no BUILD_INFO.json
     # simply reports unstamped, and nothing anywhere behaves differently.
     print(f"[prelaunch] build: {buildinfo.label()}")
-    # The acknowledged disarmed-bot waiver, if any — printed whether or not there
-    # are other problems, so the deliberate disarm is always named in the record.
-    _waiver = _disarmed_waiver_line()
-    if _waiver:
+    # The acknowledged tester-switch waivers (a disarm among them), if any —
+    # printed whether or not there are other problems, so a deliberate testing
+    # value is always named in the record.
+    for _waiver in _tester_waiver_lines():
         print(_waiver)
     problems = _prelaunch_problems()
     if not problems:
