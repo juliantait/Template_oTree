@@ -6,6 +6,24 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The Results receipt has no row dividers; only the sum line above Total — 2026-12-07
+
+The receipt's breakdown (`.payout-line` in `results.css`) drew a 1px line under
+every row. Julian had the same lines taken out of the Experts study's payment
+table, and the same clean-up came back here: the rows are now separated by
+spacing alone (padding .62em to .45em, .35em on a short screen), and the one
+rule kept is the 2px line above **Total**, which is the receipt's "these add up
+to this" mark, not a divider. The other Experts clean-up (no full-width line
+above the round-by-round results, 3 Dec 2026) has no counterpart here: nothing
+draws a line between the lead sentence and "See Payoff by Round". The per-round
+table's own row lines are a different component and stay.
+*Rejected:* dropping the Total line as well, which leaves nothing to say where
+the parts end and the sum begins.
+
+**Enforced:** nothing asserts the absence of the lines; the row heights are in
+`scripts/tests/geometry_baseline.json` (`render_check.py --diff`), so a returning
+divider or padding change shows up as movement.
+
 ## A takeover opened through the ladder gets `.is-visible` — 2026-12-06
 
 "Preview the takeover" in `template.html` (CARD 3, since the ladder landed in

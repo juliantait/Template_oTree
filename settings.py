@@ -574,7 +574,9 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 38 -> 39 on 2026-12-06: AI detection iteration 1 (new _static/aidetection/
 # agentwatch.js + pagewatch.js; css_bundle.html gains the one include line).
 # See aidetection/README.md.
-STATIC_VERSION = '39'
+# 39 -> 40 on 2026-12-07: results.css, the receipt's 1px row dividers removed
+# (the 2px line above Total stays). See .claude/decisions/styling_and_ui.md.
+STATIC_VERSION = '40'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,

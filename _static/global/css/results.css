@@ -50,21 +50,25 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* the breakdown lines */
+/* the breakdown lines. NO DIVIDER BETWEEN THE ROWS (Julian, 2026-12-07,
+   carried over from the Experts study): the thin 1px line under every row drew
+   a grid the reader looked through, so the rows are separated by spacing alone
+   (padding tightened from .62em to .45em so they still read as one block). The
+   ONE rule left is the 2px sum line above Total: it is not a divider but the
+   "these add up to this" mark of a receipt. */
 .payout-lines { display: flex; flex-direction: column; gap: 0; }
 
 .payout-line {
     display: flex;
     justify-content: space-between;
     gap: 16px;
-    padding: .62em 0;
-    border-bottom: 1px solid var(--line);
+    padding: .45em 0;
     font-size: .95em;
 }
 
-.payout-line:last-child { border-bottom: 0; }
-
 .payout-line.total {
+    margin-top: .3em;
+    padding-top: .6em;
     font-weight: 680;
     color: var(--ink);
     border-top: 2px solid var(--line-strong);
@@ -94,7 +98,8 @@
     .payment-summary { gap: 10px; }
     .payout { padding: 12px; }
     .payout-total { font-size: clamp(30px, 4vw, 36px); }
-    .payout-line { padding: .45em 0; }
+    .payout-line { padding: .35em 0; }
+    .payout-line.total { padding-top: .5em; }
     .results-notes { font-size: .94em; }
 }
 
