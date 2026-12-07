@@ -235,8 +235,11 @@ def http_checks(server):
     check(JS_FILE in html_on,
           'flag ON: the served task page ships focus_trace.js')
 
-    # lab resolves telemetry_focus_trace = False.
-    sess_off = create_session('lab', num_participants=2)
+    # The flag OFF, explicitly: the lab profile resolved it False until
+    # 2026-12-07, when the lab went record-only with the focus trace ON
+    # (aidetection/labrecord.py). The OFF direction is what is under test.
+    sess_off = create_session('lab', num_participants=2,
+                              modified_session_config_fields={'telemetry_focus_trace': False})
     _, _, resp_off = walk_to(server.base, sess_off, 'GameStart')
     html_off = resp_off.text
     check(not any(tok in html_off for tok in IDS),

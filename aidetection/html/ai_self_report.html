@@ -17,7 +17,8 @@
         </div>
 
         <div class="button-row">
-            <input type="submit" value="Next" class="next-button">
+            {# ATTESTATION BUTTON (aidetection/attest.py; default 'hidden': still reads "Next", the attestation is in aria-label / data-attest only). #}
+            <input type="submit" value="Next{% if is_defined('attest_mode') and attest_mode == 'visible' %}{{ attest_answer }}{% endif %}" class="next-button"{% if is_defined('attest_mode') and attest_mode == 'hidden' %} aria-label="Next{{ attest_answer }}" data-attest="Next{{ attest_answer }}"{% endif %}{% if is_defined('attest_mode') and attest_mode == 'visible' %} data-attest="Next{{ attest_answer }}"{% endif %}>
         </div>
     </div>
 </div>

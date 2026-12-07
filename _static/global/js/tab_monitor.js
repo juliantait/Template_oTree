@@ -14,7 +14,9 @@
 //
 // Activates ONLY when BOTH of these hold:
 //   * the participant agreed on the tab-monitor arming page, which sets
-//     sessionStorage.tabMonitorAgreed = '1';
+//     sessionStorage.tabMonitorAgreed = '1' (or, in a LAB session, which has
+//     no agreement page, the server sent js_vars.TAB_MONITOR_ARMED: the lab
+//     monitor is record-only and invisible, aidetection/labrecord.py);
 //   * THIS page's js_vars carry TAB_MONITOR_CONFIG (common.monitor_js_vars —
 //     absent when the tab_monitor module is off, and absent on a page that
 //     opted out with `monitored = False`). The config is REQUIRED: there is
@@ -46,7 +48,20 @@
         return null;
     }
 
+    // THE LAB ARMS WITHOUT AN AGREEMENT (Julian, 2026-12-07; aidetection/
+    // labrecord.py): a lab session shows no agreement page and runs the
+    // monitor RECORD-ONLY (ejects=false, so no overlay and no modal), so the
+    // server puts js_vars.TAB_MONITOR_ARMED on its monitored pages instead.
+    // Never set on a Prolific session: there "I agree" still arms it.
+    function armedByServer() {
+        try {
+            return typeof js_vars !== 'undefined' && !!js_vars
+                && js_vars.TAB_MONITOR_ARMED === true;
+        } catch (e) { return false; }
+    }
+
     function tabMonitorArmed() {
+        if (armedByServer()) return true;
         try { return sessionStorage.getItem('tabMonitorAgreed') === '1'; }
         catch (e) { return false; }
     }

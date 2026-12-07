@@ -6,6 +6,152 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The lab is record-only: every monitor runs, nothing is shown, nobody is removed — 2026-12-07
+
+Julian: "in the lab everything is record only." One rule: in a lab session every
+monitor runs, RECORDS ONLY, and is invisible to the participant. Lab participants
+see exactly what they saw before (startpage, welcome + consent, instructions, …:
+no new page, overlay, warning, modal or text) while we gather data on human use,
+to learn the detectors' false-positive rates. Code: `aidetection/labrecord.py`
+(the rule), `aidetection/tabrecord.py` (the tab-monitor path), the lab profile
+in `settings.py` (+ `aidetection/config.LAB_RECORD`).
+
+- **The tab monitor is ON in the lab, record-only, without its agreement page.**
+  Supersedes "a lab session that turns the monitor on gets the agreement page
+  too" (2026-08-12) and the prelaunch rule "tab_monitor may not be on in the lab".
+  Focus losses go to `tab_observed_count` / `_log`, flag `observed`, through the
+  `tab_record_only` machinery; `before.TabMonitorAgree` is skipped
+  (`hooks.tab_agreement_skipped`), and since nothing else arms `tab_monitor.js`
+  the server sends `js_vars.TAB_MONITOR_ARMED` on the lab's monitored pages
+  (STATIC_VERSION 42). *Why not set `tab_record_only=True` in the lab profile:*
+  that key **stays a Prolific tester switch** (ALLOW_* waiver, for our own AI
+  agents); the lab is the normal setup and must never need a waiver.
+- **Enforced in code, not only in the profile.** A lab session reads
+  `ai_agent_marker` 'warn' / 'exclude' as 'record' (`agentmarker.mode_of`), the
+  tab monitor never enforces (`tabrecord.on`), and the agreement page never
+  shows, so a misconfigured lab session (edited in the admin, or a fork's
+  config) still cannot warn, remove or tell anyone anything. "Lab" = the
+  session's `recruitment` read raw (resolved into every config at import).
+- **The AI tick is Prolific-only: a RUNTIME GUARD** (`aitick.tick_on` refuses in
+  the lab), chosen over a boot check because a boot check sees only the configs
+  in `settings.py`, not a session created with the tick switched on through the
+  admin's editable fields.
+- **The lab profile turns on** the marker watch ('record', also on the `before`
+  pages), page watch, page trace, `telemetry_focus_trace`, the hidden AI note
+  (visually hidden: 1x1 px, clipped; measured in the browser check) and the
+  hidden attestation (already default). **Off:** the tick, the visible AI
+  statement (its page is not shown anyway), `ai_self_report` (a visible page),
+  `dotbi_retry` (bot detection is off in the lab anyway). Prolific is unchanged.
+- **Accepted side effects (Julian, 2026-12-07).** With the recorders on, the
+  lab's `before` pages carry oTree's live socket, so `live.js` blocks Enter in
+  text inputs there, as on every monitored page already: accepted, Julian likes
+  forcing mouse use. The hidden attestation stays ('hidden' confirmed). A
+  screen-reader user hears the hidden note; it is addressed to AI assistants
+  and harmless to a human (as on Prolific).
+- **prelaunch_check's lab rule is now "may not ENFORCE in the lab"**: it asks
+  `labrecord.enforcing_problems` of every lab config and fails only if the rule
+  would not hold (plus `quiz_comprehension_dq`, unchanged). *Rejected:* keeping
+  "tab_monitor may not be on": it would forbid the record-only monitor that is
+  now the lab default.
+- **What a lab "observation" means.** `tab_observed_count` counts departures
+  held past `tab_monitor_threshold_ms` (4 s), deduped, as the Prolific counter
+  does; `focus_trace_departures` (task page) counts every departure. Neither
+  removes anyone; the experimenter dashboard does not show lab observations.
+
+**Enforced:** `scripts/tests/aidetection_lab_test.py` (in-process: the profile,
+the pure rule, prelaunch, a shipped and a misconfigured lab session, the
+Prolific paired presence; red with the rule neutered and with the old
+prelaunch), `full_journey_test.py` LAB legs (page order, no visible AI markup,
+every recorder stored, the misconfigured lab finishes; every page's visible
+text equal to main 9ce071a's per treatment cell; red on main and with the rule
+neutered), `aidetection_lab_browser_check.py` (Chromium: arms without
+agreement, blur recorded with no overlay, hidden note 1x1 clipped on every
+page, focus trace, misconfigured exclude records), `render_check --diff`,
+`prelaunch_check.lab_module_problems`.
+
+---
+
+## AI detection iteration 2: the rest of Experts' generic modules; attestation ON by default — 2026-12-07
+
+Julian: "bring in everything" generic from Experts, same design rules as
+iteration 1 (code in `aidetection/`, one hook line per place, one settings
+block, reuse template machinery). Built: pre-agreement marker watch, AI tick,
+per-page trace, page-watch POST channel, attestation buttons, DOT-BI retry,
+welcome decoy split, `tab_record_only`. Details and every hook line:
+`aidetection/README.md`.
+
+- **The attestation buttons are ON by default ('hidden')**, the one deliberate
+  exception to "every switch OFF" (Julian, 2026-12-07). Why it is safe: 'hidden'
+  changes nothing a sighted participant sees (value stays "Next", the box does
+  not move: render_check --diff and the browser check's box comparison), only
+  `aria-label` / `data-attest` of the decision buttons. A screen-reader user
+  hears "Next: this is my own answer", which is true of a human. It records
+  nothing; it is an A/B arm read from the session config. *Rejected:* off by
+  default (Julian wants every study to carry the hidden arm). Do not "fix" the
+  default back to 'off' to match the other modules.
+- **The `before` pages use the same live socket as the monitored pages** (Julian:
+  "every page follows the same idea"), not a beacon or a hidden input. Every
+  `before` page binds `hooks.before_live` (the shared live channel only), but
+  `hooks.page_context` sets oTree's `has_live_method` to False unless a
+  `before`-page recorder is on (pre-agreement watch, page watch, page trace), so
+  off the page has no `live.js`, no `#liveform`, no socket: byte-for-byte the old
+  page for the participant. Checked first: startpage is a normal Page; the room
+  gate is `_templates/` (not a page); the welcome decoy and the no-JS paths do
+  not touch the socket. One side effect while on: oTree's `live.js` swallows
+  Enter inside text inputs (as on every monitored page already). Never on the
+  screen-out page (an ending). *Rejected:* a beacon route for markers (a second
+  transport for one concept).
+- **Pre-agreement is record-only whatever the mode**, on every `before` page
+  incl. DotBiGate (after the agreement, but unmonitored): logged `mode
+  'pre_agreement'`, never counted. Enforcement still starts only after the
+  agreement, as the participant was told.
+- **Per-page trace kept beside the template's telemetry, not replacing it.** It
+  is a superset of `telemetry_capture.js` (per-field detail, end-state scan,
+  every page); the template's `telemetry_welcome` / `telemetry_quiz` still feed
+  `format_session_data.py`'s flags, so they stay. The Experts cursor / resize /
+  focus parts were not ported (the page watch records them); stored as one
+  participant dict like the page watch instead of Experts' per-app Player
+  columns, so no hook per page and no schema per study.
+- **The page-watch final snapshot rides the POST again** (`hooks.page_post` on
+  `DeviceLockedPage`, `startpage`, `welcome`). The iteration-1 beacon at the
+  submit dropped snapshots over ~60 kB. Latest per page load still wins, so a
+  pagehide beacon or a live message serialised after the form one may replace
+  it: by design, it holds strictly more.
+- **The AI tick lives on `before` pages only** (`before.Player.ai_agree`, a real
+  column, blank when off). Fallback (`ai_notice_fallback_pages`, default the ID
+  page) applies when no visible page will be shown, asked live through the
+  visible page's own `is_displayed`, because the default fallback comes BEFORE
+  the agreement page in the sequence (Experts' fallback came after). Boot check:
+  only the pages that place the tick can be named.
+- **`tab_record_only` records into its own fields** (`tab_observed_*`), never
+  into `tab_monitor_focus_loss_count` (which means "counted toward removal",
+  and would make the flag read `warned` for someone never warned); the flag
+  reads `observed`. It is a **tester switch** (waiver `ALLOW_TAB_RECORD_ONLY`),
+  like a disarmed bot detection: a real launch must not ship the monitor's
+  removal off by accident.
+- **DOT-BI retry is one more try, not a knob** (`dotbi_retry` bool,
+  `MAX_TRIES = 2`, Experts' value): try 1 is the template's variant unchanged;
+  the wrong first try is graded in `error_message` (the only place oTree
+  re-renders). **The decoy split's** None = follow, so the default is the
+  template's decoy unchanged; Prolific-only, like all of bucket A.
+- **No new exit code.** Every new module records, or reuses `-5`; `-7` / `-8`
+  stay unassigned.
+- **Not built: the Prolific authenticity check** (a third-party script on every
+  page plus a secret token; Julian: future idea). README "Further checks and
+  ideas".
+
+**Enforced:** `scripts/tests/aidetection2_test.py` (81 checks, in-process; red
+with the hooks reverted: 29 FAIL across every section),
+`scripts/tests/aidetection2_browser_check.py` (Chromium: pre-agreement record
+on welcome, a whole journey with a trace and page-watch entry for every page
+and the final snapshots by POST, the hidden attestation's accessible name and
+unchanged box, the tick; red with the hooks reverted and, for the POST channel,
+with iteration 1's `pagewatch.js`), `full_journey_test.py` OFF (hidden
+attestation present, no `before` socket, no trace) and ON (a trace entry for
+every page, `before` sockets, the tick), the boot check, `tester_switches_test`.
+
+---
+
 ## AI detection lives in its own folder, off by default, plugged in by one-line hooks — 2026-12-06
 
 AI detection iteration 1, ported from the Experts study (`Experts/oTree_experts_WTP/aidetection/`).
@@ -34,7 +180,9 @@ has (BlockOv, `core/livechannel.py`, EXIT_CODES / EXIT_CODE_META, TESTER_SWITCHE
   which also gives "enforce only after agreement" for free. The outro never
   removes anybody (the tab monitor's asymmetry: the task is over). *Rejected for
   now:* Experts' pre-agreement record-only watch on the entry pages (needs a live
-  socket on `before`, i.e. a live method on pages that have none).
+  socket on `before`, i.e. a live method on pages that have none). *Superseded
+  2026-12-07 (iteration 2, above): built, record-only, over a live socket the
+  `before` pages open only while switched on.*
 - **The phase is read from the page class** (`agentmarker._page_ejects`: an
   OutroMonitoredPage is record-only), looked up from the server's record of the
   current page, never from the browser. Unknown = record-only (the safe direction).
@@ -47,9 +195,12 @@ has (BlockOv, `core/livechannel.py`, EXIT_CODES / EXIT_CODE_META, TESTER_SWITCHE
 - **The visible AI line is a statement in the agreement list**, confirmed by "I
   agree" like the others, not Experts' required tick: the template's agreement
   shape has no tick boxes, and a tick needs a form field on a `before` page.
+  *2026-12-07: the tick exists as an option (`ai_notice_tick`, off); the
+  statement stays the default.*
 - **Page watch without the POST channel:** the final snapshot at a submit goes out
   as a beacon (no POST hook exists on every page). Snapshots over the ~60 kB
-  beacon limit rely on the 2-s live messages.
+  beacon limit rely on the 2-s live messages. *Superseded 2026-12-07: the POST
+  channel is back (iteration 2, above).*
 - **Static files in `_static/aidetection/`**, the one exception to "all in
   `aidetection/`": oTree serves static files only from `_static/` and app folders.
 

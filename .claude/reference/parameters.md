@@ -10,8 +10,10 @@ participant experiences:
    plumbing, decided once per study:
    - `prolific` — external-ID capture, completion-code redirects, tab monitor,
      comprehension disqualification, passive + device capture. Paid on-platform.
-   - `lab` — no Prolific plumbing, no tab monitor; collects bank details and
-     demographics; supervised one-time quiz re-read instead of disqualification.
+   - `lab` — no Prolific plumbing; the tab monitor and the AI-detection recorders
+     run RECORD-ONLY and invisibly (2026-12-07, `aidetection/labrecord.py`);
+     collects bank details and demographics; supervised one-time quiz re-read
+     instead of disqualification.
 2. **DEBUG** — from the environment (`OTREE_PRODUCTION` unset → DEBUG on).
    Drives every dev affordance: skip controls, quiz solutions in the browser,
    and the `quiz_verify=False` clickthrough loosening (honoured **only** under

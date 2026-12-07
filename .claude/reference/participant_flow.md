@@ -98,7 +98,7 @@ flowchart TD
     Start(["Seated at a lab computer"]) --> Hold
     subgraph BEFORE ["before — entry"]
         Hold["startpage — hold screen,<br>experimenter starts the session"] --> Welcome
-        Welcome["welcome + consent<br>implicit consent: continuing = consenting<br>(no ID or device capture; device allow-list wide open;<br>no TabMonitorAgree — the lab ships the tab monitor OFF,<br>and that page exists only to arm it)"]
+        Welcome["welcome + consent<br>implicit consent: continuing = consenting<br>(no ID or device capture; device allow-list wide open;<br>no TabMonitorAgree — the lab tab monitor is record-only<br>and arms without it, aidetection/labrecord.py)"]
     end
     Welcome --> Instr1
 
@@ -142,8 +142,10 @@ flowchart TD
 | `0` abandoned | Left the session | none — `comprehension_failed_attempts` and the stage timestamps are the experimenter's record | n/a |
 
 `-1`/`-2`/`-3` cannot occur in lab: consent is implicit, and **the integrity
-modules (`quiz_comprehension_dq`, `tab_monitor`) are not supported in a lab session**
-— `scripts/prelaunch_check.py` FAILS on a lab config that turns either on. The
+modules may not ENFORCE in a lab session**
+— `scripts/prelaunch_check.py` FAILS on a lab config with `quiz_comprehension_dq` on
+or a tab monitor that could remove anyone (since 2026-12-07 the lab tab monitor runs
+record-only and invisibly, `aidetection/labrecord.py`). The
 reason is conceptual: in the lab, a participant who does not consent or does not
 pass the comprehension check simply cannot do the study, and that essentially
 never happens because people know what they signed up for when they come to the

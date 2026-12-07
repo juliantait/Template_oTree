@@ -113,9 +113,13 @@ def main_test():
     livechannel.register('boom', boom)
 
     section('A. a registered type reaches its handler from a real monitored page')
+    # recruitment 'prolific': the tab monitor's ENFORCING counter is what
+    # this suite checks still counts; a lab session never enforces since
+    # 2026-12-07 (aidetection/labrecord.py: lab losses go to tab_observed_*).
     sess = ot.create_session('test', num_participants=2,
                              modified_session_config_fields={'tab_monitor': True,
-                                                             'tab_monitor_max_violations': 9})
+                                                             'tab_monitor_max_violations': 9,
+                                                             'recruitment': 'prolific'})
     codes = ot.participant_codes(sess)
     client = ot.client()
     resp = walk_to(client, codes[0], 'instructing')

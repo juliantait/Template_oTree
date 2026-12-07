@@ -1358,7 +1358,8 @@ def derive_tab_monitor_flag(pvars) -> str:
         # Under the threshold: crossing it sets tab_monitor_disqualified above, so
         # reaching here means enforcing-phase violations that did NOT eject.
         return 'warned'
-    if int(pvars.get('tab_monitor_focus_loss_count_outro') or 0) > 0:
+    if (int(pvars.get('tab_monitor_focus_loss_count_outro') or 0) > 0
+            or aidetection_hooks.tab_observed(pvars)):   # tab_record_only observations (aidetection/tabrecord.py)
         return 'observed'
     return ''
 
@@ -1390,7 +1391,8 @@ def derive_tab_monitor_where(pvars, monitored=True) -> str:
     """
     if not monitored:
         return 'not-monitored'
-    task = int(pvars.get('tab_monitor_focus_loss_count') or 0) > 0
+    task = (int(pvars.get('tab_monitor_focus_loss_count') or 0) > 0
+            or aidetection_hooks.tab_observed(pvars))   # tab_record_only observations happened on task pages
     outro = int(pvars.get('tab_monitor_focus_loss_count_outro') or 0) > 0
     if task and outro:
         region = 'task+questionnaire'
@@ -1406,7 +1408,8 @@ def derive_tab_monitor_where(pvars, monitored=True) -> str:
     # Feedback"), not alphabetical. Silently absent for a participant recorded
     # before tab_monitor_focus_events existed, which is why the region word stands alone.
     seen, pages = set(), []
-    for event in (pvars.get('tab_monitor_focus_events') or []):
+    for event in [*(pvars.get('tab_monitor_focus_events') or []),
+                  *(pvars.get('tab_observed_log') or [])]:   # + tab_record_only pages (aidetection/tabrecord.py)
         page = (event or {}).get('page')
         if page and page not in seen:
             seen.add(page)
@@ -1501,6 +1504,8 @@ def _apply_focus_loss(player, data, ejects):
         return  # dedup: count each real loss once
     seen.append(event_id)
     player.participant.tab_monitor_focus_event_ids = seen
+    if ejects and aidetection_hooks.tab_record_only(player):
+        return aidetection_hooks.tab_observe(player, data)   # tab_record_only: recorded in its own fields, never removes
     if not ejects:
         # OUTRO: record in the outro's OWN column and stop. Deliberately not
         # the same counter — see the phase note above: the ejecting count must
@@ -1586,7 +1591,8 @@ def _monitor_js_vars(player, ejects):
 def monitor_js_vars(player):
     """js_vars for the EJECTING phases
     (bound by participant_tab_monitor.MonitoredPage)."""
-    return {**_monitor_js_vars(player, ejects=True), **aidetection_hooks.js_vars(player, ejects=True)}
+    return {**_monitor_js_vars(player, ejects=not aidetection_hooks.tab_record_only(player)),  # tab_record_only: no overlay
+            **aidetection_hooks.js_vars(player, ejects=True)}
 
 
 def monitor_js_vars_outro(player):

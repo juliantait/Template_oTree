@@ -75,6 +75,7 @@ import types
 from otree.api import Page
 
 from core import common
+from aidetection import hooks as aidetection_hooks  # AI detection: page context / POST hooks
 
 CONFIG_KEY = 'prolific_device_lock'
 LOG_KEY = 'device_lock_log'
@@ -240,3 +241,14 @@ class DeviceLockedPage(Page):
             except Exception:
                 pass   # the overlay page failed to render: serve the page
         return super().inner_dispatch(request)
+
+    # AI DETECTION (aidetection/README.md, iteration 2): every page after
+    # consent passes its context and its POST through one hook each; with the
+    # modules off they change nothing (the attestation vars, 'hidden' by
+    # default, are read only by the decision buttons' templates).
+    def get_context_data(self, **context):
+        return aidetection_hooks.page_context(self, super().get_context_data(**context))
+
+    def post(self):
+        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
+        return super().post()

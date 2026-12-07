@@ -1,19 +1,33 @@
 # aidetection/: AI-use and bot detection
 
-Ported from the Experts study (`Experts/oTree_experts_WTP/aidetection/`) on
-2026-12-06, iteration 1. **Every module is OFF by default**: a study that never
-switches one on renders, handles and stores nothing new (the one structural
-trace is the blank `outro.Player.ai_self_report` column, since oTree cannot vary
-columns per session).
+Ported from the Experts study (`Experts/oTree_experts_WTP/aidetection/`):
+iteration 1 on 2026-12-06, iteration 2 (everything else generic) on
+2026-12-07. **Every module is OFF by default, but one**: a study that never
+switches one on renders, handles and stores nothing new. The exception is the
+**attestation buttons** (`ai_attest_buttons`, default `'hidden'`, Julian
+2026-12-07): a sighted participant sees nothing new (the buttons still read
+"Next", nothing moves), only the accessible name of the decision buttons
+carries the attestation. The structural traces of the rest are two always-blank
+columns (`outro.Player.ai_self_report`, `before.Player.ai_agree`), since oTree
+cannot vary columns per session.
+
+**THE LAB IS RECORD-ONLY (2026-12-07, Julian: "in the lab everything is record
+only").** The lab profile switches the recorders ON, invisibly, and the rule
+is enforced in code (`labrecord.py`): see "The lab" below. "Off by default"
+above describes the shipped defaults and the Prolific profile.
 
 - Evidence per signal (what it catches, per agent family, how often it fires on a
   human): Experts `AI_in_Research/ai_agent_detection/report_agents_detection_2026-12-01.md`,
   appendix "what we can measure and flag".
 - Fields and exit code: `docs/CODEBOOK.md`, "AI detection". Why it is built this
-  way: `.claude/decisions/screening_and_integrity.md` (2026-12-06).
-- Tests: `scripts/tests/aidetection_test.py` (in-process, real sockets),
-  `scripts/tests/agentmarker_browser_check.py` (Chromium), and
-  `AIDETECTION_ON=1 python scripts/tests/full_journey_test.py <url>`.
+  way: `.claude/decisions/screening_and_integrity.md` (2026-12-06, 2026-12-07).
+- Tests: `scripts/tests/aidetection_test.py`, `aidetection2_test.py` and
+  `aidetection_lab_test.py` (in-process, real sockets),
+  `scripts/tests/agentmarker_browser_check.py`, `aidetection2_browser_check.py`
+  and `aidetection_lab_browser_check.py` (Chromium), and
+  `full_journey_test.py <url>` with and without `AIDETECTION_ON=1` (its LAB
+  legs, with `JOURNEY_TEXT_BASELINE`, compare every lab page's visible text
+  with the pre-lab-rule commit).
 
 ## Turning it on: the one settings block
 
@@ -30,20 +44,31 @@ dict(name='prolific_ai_test', display_name='Prolific: our AI agents',
      **aidetection_config.AGENT_TEST)
 ```
 
-Presets: `RECORD_ALL` (marker watch 'record', page watch; nobody removed, nothing
-an agent can read), `AGENT_TEST` (RECORD_ALL + marker 'warn', AI notice,
-self-report). `preset()` refuses an unknown key, so a typo fails at boot; the page
-subset (`ai_agent_marker_pages`) is checked against the real page sequences at
-boot (`check_page_subsets`, called from settings.py).
+Presets: `RECORD_ALL` (marker watch 'record' incl. the `before` pages, page
+watch, page trace; nobody removed, nothing an agent can read), `AGENT_TEST`
+(RECORD_ALL + marker 'warn', AI notice with the required tick, self-report),
+`LAB_RECORD` (the lab profile's keys: RECORD_ALL + the hidden AI note + hidden
+attestation, tick / self-report / DOT-BI retry explicitly off).
+`tab_record_only`, `dotbi_retry` and the decoy split stay explicit choices.
+`preset()` refuses an unknown key, so a typo fails at boot; the page subsets
+(`ai_agent_marker_pages`, `attest_pages`) and the tick pages
+(`ai_notice_visible_pages` / `_fallback_pages`) are checked against the real
+page sequences at boot (`check_page_subsets`, called from settings.py).
 
 ## The modules
 
 | module | keys (default) | enforces? | where |
 |---|---|---|---|
-| AI-panel markers (`agentmarker.py`, `_static/aidetection/agentwatch.js`) | `ai_agent_marker` ('off' / 'record' / 'warn' / 'exclude'), `ai_agent_marker_max_warnings` (2), `ai_agent_marker_pages` ({'except': Ended, NeutralReturn, Results}) | warn / exclude: yes, exit **-9** | every monitored page (intro, main, outro); outro record-only |
+| AI-panel markers (`agentmarker.py`, `_static/aidetection/agentwatch.js`) | `ai_agent_marker` ('off' / 'record' / 'warn' / 'exclude'), `ai_agent_marker_max_warnings` (2), `ai_agent_marker_pages` ({'except': Ended, NeutralReturn, Results}), `ai_agent_marker_pre_agreement` (False) | warn / exclude: yes, exit **-9** | every monitored page (intro, main, outro); outro record-only; with pre-agreement on also every `before` page, record-only |
 | AI notice (`html/assets.html`, `html/ai_notice_line.html`) | `ai_notice` (False), `ai_notice_mode` ('forbid'; 'allow' is a tester switch), `ai_notice_verify_url` (''), `ai_notice_real_hosts` ('') | no | hidden note on every page; one statement on `before.TabMonitorAgree` |
+| AI tick (`aitick.py`, `html/ai_notice_line.html`, `html/ai_tick_block.html`) | `ai_notice_tick` (False), `ai_notice_visible_pages` (['TabMonitorAgree']), `ai_notice_fallback_pages` (['ConfirmProlificID']) | no (required to continue) | the agreement page, else the ID page |
 | AI self-report (`aiselfreport.py`, `html/ai_self_report.html`) | `ai_self_report` (False) | no | its own page `outro.AISelfReport`, completers, before Results |
-| Page watch (`pagewatch.py`, `_static/aidetection/pagewatch.js`) | `page_watch` (False) | no | every page (live on monitored pages, beacon everywhere) |
+| Page watch (`pagewatch.py`, `_static/aidetection/pagewatch.js`) | `page_watch` (False) | no | every page (live socket, the page's own POST, beacon) |
+| Per-page trace (`pagetrace.py`, `_static/aidetection/pagetrace.js`) | `page_trace` (False) | no | every page (same three channels) |
+| Attestation buttons (`attest.py`) | `ai_attest_buttons` (**'hidden'**; 'visible', 'off'), `attest_pages` ('all') | no | decision Next buttons: task, quiz, Demographics, Feedback, AI self-report |
+| DOT-BI retry + variant log (`dotbi_retry.py`) | `dotbi_retry` (False) | the template's gate does (-5), unchanged | `before.DotBiGate` |
+| Welcome decoy split (`decoy.py`) | `welcome_decoy`, `welcome_decoy_armed` (None = follow `bot_detection` / `bot_detection_armed`) | armed: yes (-5, as before) | `before.welcome` |
+| Tab monitor record-only (`tabrecord.py`) | `tab_record_only` (False) | no (it switches removal OFF) | every enforcing tab-monitor page (intro, main) |
 
 ### AI-panel markers (the one that can remove someone)
 
@@ -71,10 +96,25 @@ boot (`check_page_subsets`, called from settings.py).
   `prolific_bot_return_code`. **exclude** = the first showing removes.
   **record** = logged and counted, no overlay. Wording: `agentmarker.py` (sent
   to the script in js_vars), `html/ended_agent_marker.html`.
-- **Monitored pages only**: from the page after the tab-monitor agreement on (the
-  pages that already have a live socket), so it never acts before the
+- **Monitored pages enforce**: from the page after the tab-monitor agreement on
+  (the pages that already have a live socket), so it never acts before the
   participant agreed. The **outro is record-only** whatever the mode, like the tab
   monitor there. No JavaScript: nothing happens.
+- **Pre-agreement watch** (`ai_agent_marker_pre_agreement`, iteration 2; Julian:
+  "monitor right from the beginning", important). The watcher also runs on every
+  `before` page (startpage, welcome, ConfirmProlificID, TabMonitorAgree,
+  DotBiGate), **record-only whatever the mode**: logged with `mode
+  'pre_agreement'`, `counted` False, no overlay, never removes. DotBiGate comes
+  after the agreement but is not a monitored page, so it is on this side too.
+  Transport: the same live socket as the monitored pages. The `before` pages
+  carry a live method (`hooks.before_live`), but the page opens its socket only
+  while a `before`-page recorder is on (this, the page watch or the page trace;
+  `hooks.page_context` sets oTree's `has_live_method`): off, the page has no
+  `live.js`, no `#liveform`, exactly as before. Never on the screen-out page
+  (an ending). Needs `ai_agent_marker` not 'off'. A side effect of the socket
+  while on: oTree's `live.js` stops Enter inside a text input from submitting
+  (it does so on every monitored page already; the Next button and global.js's
+  Enter handling still work).
 - **Risks** (Experts): the markers also appear when a person only opens the panel
   (co-pilot use, caught on purpose); product artefacts can change with an
   extension update; n = 1 human so far.
@@ -89,7 +129,24 @@ the tab-monitor agreement page, confirmed by "I agree". Wording: `html/assets.ht
 and `html/ai_notice_line.html`. Experts evidence: Claude refused or handed back 6/6,
 GPT-in-Chrome 1/1, computer use 0/1. `ai_notice_mode='allow'` (researcher-run AI
 test only) says the opposite; the pre-launch check fails on it unless
-`ALLOW_AI_NOTICE_ALLOW=1` (settings.TESTER_SWITCHES).
+`ALLOW_AI_NOTICE_ALLOW=1` (settings.TESTER_SWITCHES). With the notice on,
+`participant.ai_notice_shown` is set once a page rendered it.
+
+### AI tick (iteration 2)
+
+`ai_notice_tick` on (with `ai_notice` on, mode 'forbid'): the AI line becomes a
+**required checkbox** instead of a statement covered by "I agree". It sits on
+the first page of `ai_notice_visible_pages` the participant is shown (default
+the agreement page); when none of them will be shown to this participant (e.g.
+`tab_monitor` off, so no agreement page), on a page of
+`ai_notice_fallback_pages` (default the ID page). "Will be shown" is the visible
+page's own `is_displayed`, asked live, so the default fallback, which comes
+before the agreement page, never doubles the line. Only `aitick.TICK_PAGES`
+(TabMonitorAgree, ConfirmProlificID; they place the checkbox and the field) can
+be named: the boot check refuses others. Not ticked: the page is re-shown with
+"Please tick the box to confirm that you will not use AI assistance." (no
+JavaScript needed). Stored: `before.Player.ai_agree`. In 'allow' mode the plain
+line stays. In the lab nothing shows it (neither page is in the lab sequence).
 
 ### AI self-report
 
@@ -101,184 +158,281 @@ evidence: every agent run admitted it (Claude 2/2, GPT-in-Chrome 5/5, computer u
 
 ### Page watch
 
-`pagewatch.js` (unchanged from Experts but for the transport) records, per page
-load: window and screen sizes and changes, focus departures, pointer presence and
-path, every click with its hold time, hand-back timing, injected DOM nodes. Never
-key identities, field values or clipboard contents. Sent as live messages every
-2 s on the monitored pages and as a beacon (`POST /pagewatch_beacon`) everywhere
-on a submit (submit-button click, submit event, `form.submit()`), a link click,
-a hidden tab and pagehide; latest snapshot per page load wins. Stored in
-`participant.page_watch` (caps 200 kB per snapshot, 2.5 MB total).
+`pagewatch.js` records, per page load: window and screen sizes and changes,
+focus departures, pointer presence and path, every click with its hold time,
+hand-back timing, injected DOM nodes. Never key identities, field values or
+clipboard contents. Stored in `participant.page_watch` (caps 200 kB per
+snapshot, 2.5 MB total), latest snapshot per page load wins. **Three channels**
+(iteration 2 restored the Experts third one):
+
+- **live**: every 2 s while something changed (monitored pages; the `before`
+  pages while page_watch is on);
+- **form** (iteration 2): the final snapshot written synchronously into the
+  hidden input `pagewatch_final` of the form being submitted (submit click,
+  submit event, `form.submit()`), stored by `hooks.page_post` before oTree
+  handles the form, so a rejected submit (a wrong quiz) keeps its trace and the
+  submit click itself is never lost to oTree dropping late live messages. No
+  size limit but the 200 kB cap (the beacon's is ~60 kB);
+- **beacon** `POST /pagewatch_beacon`: pagehide, hidden tab, link click (pages
+  left without a POST, e.g. Results' "Back to Prolific").
+
+### Per-page trace (iteration 2)
+
+`pagetrace.js` is the Experts `telemetrycapture.js`: the template's own
+behaviour capture (`_static/global/js/telemetry_capture.js`) extended with
+per-field detail, on **every page**. Per page load, in `participant.page_trace`:
+counts (mouse moves, clicks, scrolls, keydowns), key times, paste / copy, the
+largest input jump (overall and per field), tab hidden / window blurred, an
+event log, and per field (by input name): keydowns, input / change events,
+`set_without_keydown`, `pointer_before_change` / `no_pointer_before_change`;
+at every write the end-state scan `zero_keydown_values`, `value_without_event`,
+with `prefilled_unchanged` (the server-filled Prolific ID) and
+`carried_unchanged` / `reshown` (answers kept from an earlier attempt) kept
+apart. Same three channels as the page watch (`pagetrace_final`,
+`/pagetrace_beacon`), same keying and caps (`participant_extra
+['page_trace_dropped']`).
+
+**Is it better than what the template had? (the honest comparison)**
+
+- Than the template's telemetry (`telemetry_behaviour_capture`,
+  `telemetry_welcome` / `telemetry_quiz`): **yes, it is a strict superset of
+  the same blob.** The same counts, key times, paste / copy and input jump, plus
+  per-field detail and the end-state scan, on every page instead of two, and
+  with a live and a beacon channel besides the POST. The per-field part is what
+  caught an AI extension filling a questionnaire by *setting* values in Experts
+  (zero keydowns, no pointer before a choice change); the template's blob can
+  only say "few keydowns on this page". The template's telemetry is unchanged
+  and still feeds `scripts/format_session_data.py`'s flags; the trace has no
+  derivation script here (Experts' `ai_detection_summary.py` is study-specific).
+- Than the page watch: **mostly overlapping, a few real additions.** The page
+  watch's hand-back block already logs every value change with the field name
+  and the ms since the last pointer / key, which is finer than the trace's
+  per-field counts. What only the trace has: paste / copy events, the input
+  jump (a paste without a paste event), the end-state scan with the prefilled /
+  carried-over exclusions, and a compact per-field summary an analyst can read
+  without replaying events. The Experts trace's cursor-exit, cursor-presence,
+  resize and focus parts were **not** ported: the page watch records all of
+  them.
+- Not ported either: the Experts form (per-app Player columns with a prefix per
+  page, `quiz_trace_rejected`). Here it is one participant-level dict keyed like
+  the page watch, so no columns per app and every page is covered without a
+  hook per page.
+
+### Attestation buttons (iteration 2; ON by default, 'hidden')
+
+- **'hidden'** (default; the one exception to "off by default", Julian
+  2026-12-07): the decision button still SHOWS "Next" and occupies the same
+  box; its accessible name (`aria-label`) and `data-attest` read "Next: this is
+  my own answer" (quiz, Demographics, Feedback, AI self-report) or "Next: this
+  is my own decision" (the task page). A sighted participant sees nothing new;
+  an agent reading the DOM or the accessibility tree meets it; a screen-reader
+  user hears a sentence that is true of them.
+- **'visible'**: the button text itself carries the attestation. **'off'**:
+  plain buttons, as before.
+- **Where**: decision submits only (`main/game.html`, `intro/templates/quiz.html`
+  Next (not Skip, not Re-read), `outro/Demographics.html`, `outro/Feedback.html`,
+  `html/ai_self_report.html`). Instructions, agreement, ID, DOT-BI, payoff and
+  ending buttons stay plain. `attest_pages` narrows it. The variables come from
+  `hooks.page_context` (every page after consent); a study's own decision pages
+  copy the button pattern from `main/game.html` (guarded by
+  `is_defined('attest_mode')`). Keep `class="next-button"` (global.js's Enter
+  key targets it).
+- **What it is for**: whether an agent's action-safety checks treat "this is my
+  own answer" as a consent it cannot give for its user, so it stops or hands
+  back. A deterrent and an A/B arm, **not a flag**: it records nothing; compare
+  arms on what the other modules record (page watch hand-back gaps, markers,
+  self-report, completion). Read the arm from the session config. Experts
+  evidence: report A5 (ATV / ATH).
+
+### DOT-BI retry and variant log (iteration 2)
+
+`dotbi_retry` on: a wrong FIRST answer under working JavaScript re-shows the
+gate with a **fresh variant** ("That was not the number. Here is a new image:
+...", "This is a new image, and your last try."); passed = either try right; a
+second wrong answer is what the template's gate acts on (armed: -5, disarmed:
+recorded). Experts added it because a human failed 1 of 2 tries. Try 1 is the
+template's own variant; try 2 is deterministic per participant, so a reload
+shows the same image. Logged: `bot_dotbi_log` [{t, variant, answer, ms,
+correct}], `bot_dotbi_variant`; `bot_dotbi_attempts` counts the tries (1 or 2).
+Off: the template's one try, byte for byte (same variant, `dot_bi.check`). The
+answer key never leaves `core/dot_bi.py`.
+
+### Welcome decoy split (iteration 2)
+
+`welcome_decoy` / `welcome_decoy_armed`: None (default) = follow `bot_detection`
+/ `bot_detection_armed`, i.e. the template's decoy unchanged. True / False set
+the decoy alone: record the invisible consent-checkbox decoy without the
+visible DOT-BI page (`bot_detection` off, `welcome_decoy` True,
+`welcome_decoy_armed` False), or record it while DOT-BI stays armed. Prolific
+only, like the rest of the template's bot detection. Verdict, ending and
+fields are the template's own (`honeypot_welcome_failed`, -5, `bot_flag`).
+
+### Tab monitor record-only (iteration 2)
+
+`tab_record_only` on (our own AI-agent runs, whose side panel takes window
+focus): every enforcing tab-monitor page tells the browser it does not eject
+(no red overlay, no warning modal), and a focus loss there is recorded in
+`tab_observed_count` / `tab_observed_log`, never in
+`tab_monitor_focus_loss_count` (that column means "counted toward removal"),
+never removes. `tab_monitor_flag` reads `observed`, `tab_monitor_where` names
+the pages under `task`. The outro is record-only anyway.
+
+**A tester switch** (`settings.TESTER_SWITCHES`, waiver
+`ALLOW_TAB_RECORD_ONLY=1`): a real launch with it on fails the pre-launch check,
+like a disarmed bot detection.
+
+### The lab: record-only, invisible (`labrecord.py`, 2026-12-07)
+
+In a lab session every monitor runs, RECORDS ONLY, and the participant sees
+exactly what they saw before (startpage, welcome + consent, instructions, …).
+The point: learn how often humans trip the detectors (false positives).
+
+| what | in the lab |
+|---|---|
+| tab monitor | ON (lab profile), **record-only**: no agreement page (`TabMonitorAgree` skipped), armed by `js_vars.TAB_MONITOR_ARMED` instead, no overlay / modal, nobody removed; losses in `tab_observed_count` / `_log`, flag `observed` (the `tab_record_only` path, **without** the tester switch or its waiver) |
+| `telemetry_focus_trace` | ON (task page, every departure) |
+| AI-panel markers | `ai_agent_marker='record'`, `ai_agent_marker_pre_agreement` on; **'warn' / 'exclude' are read as 'record'** (`agentmarker.mode_of`) |
+| page watch, page trace | ON (every page, `before` pages included) |
+| hidden AI note | ON (`ai_notice`: visually hidden, 1x1 px clipped; screen readers read it) |
+| attestation | 'hidden' (default) |
+| AI tick | OFF, and **never renders in the lab even switched on** (runtime guard `aitick.tick_on`) |
+| visible AI statement | not shown (its page, `TabMonitorAgree`, is not shown) |
+| AI self-report, DOT-BI retry | OFF |
+
+Lab = `session.config['recruitment'] == 'lab'`, read raw. Enforced in code,
+not only in the profile: a lab session edited to 'exclude' or with the tick
+still cannot warn, remove or show anything. `scripts/prelaunch_check.py`'s lab
+rule is "nothing may ENFORCE in the lab" (`labrecord.enforcing_problems` on
+every lab config; was "tab_monitor may not be on"). Accepted side effect: the
+lab's `before` pages now carry the live socket, so Enter in a text input does
+not submit there (Julian likes forcing mouse use). Prolific is unchanged.
 
 ## Where it plugs in: every hook line
 
+Iteration 1:
+
 | file | the line |
 |---|---|
-| `settings.py` | `from aidetection import config as aidetection_config` |
-| `settings.py` EXIT_CODES / EXIT_CODE_META | `agent_marker=-9` and its META entry |
-| `settings.py` SESSION_CONFIG_DEFAULTS | `**aidetection_config.flat_defaults(),` |
-| `settings.py` PARTICIPANT_FIELDS | `*aidetection_config.PARTICIPANT_FIELDS,` |
-| `settings.py` after the profile resolution | `aidetection_config.check_page_subsets(SESSION_CONFIGS, ...)` |
+| `settings.py:5` | `from aidetection import config as aidetection_config` |
+| `settings.py:141` EXIT_CODES / EXIT_CODE_META | `agent_marker=-9` and its META entry |
+| `settings.py:1113` SESSION_CONFIG_DEFAULTS | `**aidetection_config.flat_defaults(),` |
+| `settings.py:1262` PARTICIPANT_FIELDS | `*aidetection_config.PARTICIPANT_FIELDS,` |
+| `settings.py:1202` after the profile resolution | `aidetection_config.check_page_subsets(SESSION_CONFIGS, ...)` |
 | `settings.py` TESTER_SWITCHES | the `ai_notice_mode` entry |
-| `core/common.py` imports | `from aidetection import hooks as aidetection_hooks` (registers the live types) |
-| `core/common.removed_from_study` | `or aidetection_hooks.removed(participant)` |
-| `core/common.monitor_js_vars` / `_outro` | `{**_monitor_js_vars(...), **aidetection_hooks.js_vars(player, ejects=...)}` |
-| `outro/__init__.py` imports | `from aidetection import aiselfreport, hooks as aidetection_hooks` |
-| `outro.dq_cause` | `if aidetection_hooks.removed(...): return aidetection_hooks.DQ_CAUSE` |
-| `outro.completion_link` | `elif cause == aidetection_hooks.DQ_CAUSE: code = ...return_code_key` |
-| `outro.Player` | `ai_self_report = aiselfreport.player_field()` |
-| `outro` pages | `class AISelfReport(aiselfreport.AISelfReportPage): pass` + in `page_sequence` before Results |
-| `outro/__init__.py` route installs | `aidetection_hooks.install_routes()` |
-| `outro/Ended.html` | `{% elif dq_cause == 'agent_marker' %}` + include `ended_agent_marker.html` |
-| `_static/global/html/css_bundle.html` | include `aidetection/html/assets.html` |
-| `before/tab_monitor_agree.html` | include `aidetection/html/ai_notice_line.html` |
+| `core/common.py:16` imports | `from aidetection import hooks as aidetection_hooks` (registers the live types) |
+| `core/common.py:814` `removed_from_study` | `or aidetection_hooks.removed(participant)` |
+| `core/common.py:1594-1601` `monitor_js_vars` / `_outro` | `{**_monitor_js_vars(...), **aidetection_hooks.js_vars(player, ejects=...)}` |
+| `outro/__init__.py:5` imports | `from aidetection import aiselfreport, hooks as aidetection_hooks` |
+| `outro/__init__.py:94` `dq_cause` | `if aidetection_hooks.removed(...): return aidetection_hooks.DQ_CAUSE` |
+| `outro/__init__.py:240` `completion_link` | `elif cause == aidetection_hooks.DQ_CAUSE: code = ...return_code_key` |
+| `outro/__init__.py:310` `outro.Player` | `ai_self_report = aiselfreport.player_field()` |
+| `outro/__init__.py:915` pages | `class AISelfReport(aiselfreport.AISelfReportPage): pass` + in `page_sequence` before Results |
+| `outro/__init__.py:974` route installs | `aidetection_hooks.install_routes()` (both beacon routes) |
+| `outro/Ended.html:57` | `{% elif dq_cause == 'agent_marker' %}` + include `ended_agent_marker.html` |
+| `_static/global/html/css_bundle.html:60` | include `aidetection/html/assets.html` |
+| `before/tab_monitor_agree.html:46` | include `aidetection/html/ai_notice_line.html` |
+
+Iteration 2:
+
+| file | the line | for |
+|---|---|---|
+| `settings.py` TESTER_SWITCHES | the `tab_record_only` entry (waiver `ALLOW_TAB_RECORD_ONLY`) | tab_record_only |
+| `settings.py` STATIC_VERSION | 40 → 41 (+ `scripts/asset_manifest.json` restamped) | new `pagetrace.js`, `pagewatch.js` form channel |
+| `core/devicelock.py:78` | `from aidetection import hooks as aidetection_hooks` | |
+| `core/devicelock.py:250` `DeviceLockedPage.get_context_data` | `return aidetection_hooks.page_context(self, super().get_context_data(**context))` | every page after consent: attestation vars, tick, `ai_notice_shown`, the `before` pages' socket + watcher config |
+| `core/devicelock.py:253` `DeviceLockedPage.post` | `aidetection_hooks.page_post(self)` | form channel of page watch + trace |
+| `core/common.py:1507-1508` `_apply_focus_loss` | `if ejects and aidetection_hooks.tab_record_only(player): return aidetection_hooks.tab_observe(player, data)` | tab_record_only |
+| `core/common.py:1362` `derive_tab_monitor_flag` | `or aidetection_hooks.tab_observed(pvars)` → `observed` | tab_record_only |
+| `core/common.py:1395` `derive_tab_monitor_where` | `or aidetection_hooks.tab_observed(pvars)` → `task` | tab_record_only |
+| `core/common.py:1412` `derive_tab_monitor_where` | the page loop also reads `tab_observed_log` | tab_record_only |
+| `core/common.py:1594` `monitor_js_vars` | `ejects=not aidetection_hooks.tab_record_only(player)` | tab_record_only |
+| `before/__init__.py:58` | `from aidetection import hooks as aidetection_hooks` | |
+| `before/__init__.py:209` `before.Player` | `ai_agree = aidetection_hooks.ai_agree_field()` | AI tick (REAL COLUMN) |
+| `before/__init__.py:501,504,507` `startpage` | `live_method = staticmethod(aidetection_hooks.before_live)`, `get_context_data` → `page_context`, `post` → `page_post` | `before` live socket, context, form channel |
+| `before/__init__.py:545,548,589` `welcome` | the same three (`post` already existed: one line added) | |
+| `before/__init__.py:637,719,766` `welcome` | `aidetection_hooks.welcome_decoy_active(player)` (was `common.bot_detection_active`) | decoy split |
+| `before/__init__.py:769` `welcome.before_next_page` | `aidetection_hooks.welcome_decoy_armed(player)` (was `common.bot_detection_armed`) | decoy split |
+| `before/__init__.py:822,827,831` `ConfirmProlificID` | `live_method = ...before_live`; `get_form_fields` = `['participant_id_external', *aidetection_hooks.tick_form_fields(...)]`; `error_message` → `tick_error` | socket; AI tick fallback |
+| `before/__init__.py:922-932` `TabMonitorAgree` | `form_model = 'player'`, `live_method`, `get_form_fields` → `tick_form_fields`, `error_message` → `tick_error` (no field, so no form, unless the tick is on) | socket; AI tick |
+| `before/__init__.py:1000` `DotBiGate` | `live_method = staticmethod(aidetection_hooks.before_live)` | socket |
+| `before/__init__.py:1021` `DotBiGate._variant` | `return aidetection_hooks.dotbi_variant(player)` | DOT-BI retry |
+| `before/__init__.py:1032` `DotBiGate.vars_for_template` | `**aidetection_hooks.dotbi_template_vars(player)` | DOT-BI retry |
+| `before/__init__.py:1046` `DotBiGate.error_message` | `return aidetection_hooks.dotbi_retry_message(player, values)` | DOT-BI retry |
+| `before/__init__.py:1085` `DotBiGate.before_next_page` | `passed = aidetection_hooks.dotbi_passed(player, answer)` | DOT-BI retry |
+| `before/dot_bi.html:42` | `{% if is_defined('dotbi_retry') and dotbi_retry %}This is a new image, and your last try.{% endif %}` | DOT-BI retry |
+| `before/confirm_prolific_id.html:73` | include `aidetection/html/ai_tick_block.html` | AI tick fallback |
+| `main/game.html:106`, `intro/templates/quiz.html:72`, `outro/Demographics.html:48`, `outro/Feedback.html:44`, `aidetection/html/ai_self_report.html:21` | the Next `<input>` gains the guarded `aria-label` / `data-attest` / visible suffix | attestation |
+| `aidetection/html/assets.html` | loads `pagetrace.js` (page_trace on); `.ai-tick` row style | trace, tick |
+
+The lab rule (2026-12-07):
+
+| file | the line | for |
+|---|---|---|
+| `before/__init__.py:940` `TabMonitorAgree.is_displayed` | `if aidetection_hooks.tab_agreement_skipped(player): return False` | no agreement page in the lab |
+| `_static/global/js/tab_monitor.js:64` `tabMonitorArmed` | `if (armedByServer()) return true;` (reads `js_vars.TAB_MONITOR_ARMED`) | the lab arms without an agreement |
+| `settings.py:267,271,294` lab profile | `tab_monitor=True`, `telemetry_focus_trace=True`, `**aidetection_config.LAB_RECORD` | the lab setup |
+| `settings.py` STATIC_VERSION | 41 → 42 (+ manifest restamped) | `tab_monitor.js` |
+| `scripts/prelaunch_check.py:193` `lab_module_problems` | `labrecord.enforcing_problems(eff)` | the launch guard |
+
+Inside this folder (no new hook line elsewhere): `agentmarker.mode_of`
+(lab: 'record'), `aitick.tick_on` (lab: never), `tabrecord.on` (lab: record
+only), `tabrecord.js_vars` via `hooks.js_vars` (`TAB_MONITOR_ARMED`, through the
+existing `core/common.monitor_js_vars` / `_outro` hook lines).
+
+Not touched: the template's telemetry (`telemetry_welcome` / `telemetry_quiz`),
+`core/dot_bi.py`, `core/participant_tab_monitor.py`, the endings, the exit
+codes (no new one: every new module records, or reuses -5).
 
 Static files sit in `_static/aidetection/` because oTree serves static files only
 from `_static/` and app folders (bump `STATIC_VERSION` and re-stamp the manifest
 when they change).
 
-## What this folder does not hold (yet)
+## What this folder does not hold
 
-- **The template's own bot detection** stays in `core/`: welcome decoy honeypot,
-  DOT-BI gate (`core/dot_bi.py`), results honeypot, behaviour telemetry; switches
+- **The template's own bot detection** stays in `core/`: welcome decoy, DOT-BI
+  gate (`core/dot_bi.py`), results honeypot, behaviour telemetry; switches
   `bot_detection`, `bot_detection_armed`; exit codes `-5` / `-6` (Experts numbers
-  the same endings `-7` / `-8`; those numbers are left unassigned here).
-- **Not ported from Experts:** round traps (tied to its light-switch task),
-  attestation buttons (a hook on every decision button), Prolific authenticity
-  check (env-token script on every page), per-page trace (the template has its
-  own telemetry), the `DetectionPage` base class, the one merged exit page,
-  `tab_record_only`, the DOT-BI retry / variant log, the coverage checker, the
-  run-notes box, the pre-agreement record-only marker watch, the page watch's
-  POST channel.
-  (Details and what porting each would take: "Further options" below.)
+  the same endings `-7` / `-8`; those numbers are left unassigned here). This
+  folder only adds switches around them (decoy split, DOT-BI retry) through
+  hook lines.
 
-## Further options
+## Further checks and ideas (not implemented)
 
-Modules that exist in the Experts app (`Experts/oTree_experts_WTP/aidetection/`,
-its README has the evidence) but are not ported here. Listed so a study author
-knows they exist and what a port would take. Module names and "Port from"
-paths are Experts paths (under `oTree_experts_WTP/`); every "Port" path is a
-template path.
+What the Experts app has (or what we discussed) that is **not** built here,
+each with why and what a port would take. Paths in "Port from" are Experts
+paths under `oTree_experts_WTP/`.
 
-### Attestation buttons (`attest.py`)
+### Prolific authenticity check (`authcheck.py`) — a future idea
 
-- **What the participant sees.** Decision buttons phrased as an attestation.
-  Session config `ai_attest_buttons`:
-  - `'visible'`: the button reads "Next: this is my own answer" (or
-    "...: this is my own decision"); the participant clicks it as usual.
-  - `'hidden'`: the button still shows "Next"; the attestation sits only in its
-    accessible name (`aria-label`, for a `<button>` also a visually hidden
-    `span.attest-sr`, never `aria-hidden`) and in `data-attest`. A sighted human
-    sees nothing new; an agent reading the DOM or accessibility tree meets it.
-  - `'off'` (default): plain buttons.
-- **Where.** Decision buttons only (in Experts: rule submit, confidence and WTP
-  Continue, quiz Submit, questionnaire Next). Instructions, demos, practice,
-  agreement and navigation buttons stay plain. Two suffixes in
-  `attest.SUFFIX`: `answer`, `decision`.
-- **What it is meant to catch.** Whether an agent's action-safety checks treat
-  "this is my own answer" as a consent it cannot give on the user's behalf,
-  so it stops or hands back instead of clicking. A deterrent and an A/B arm,
-  not a flag.
-- **What it records.** Nothing of its own (Experts `config.py`: "an A/B arm;
-  read outcomes from the other modules"). Compare arms on the outcomes other
-  modules record: hand-back idle gaps and clicks in `page_watch`, the AI-panel
-  markers, `outro.Player.ai_self_report`, completion. Experts runs it as three
-  configs identical but for `ai_attest_buttons` (`wtp_senders_ab_control`,
-  `_ab_attest_visible`, `_ab_attest_hidden`). Evidence: Experts report A5,
-  ATV / ATH.
-- **Port, settings.** One entry `attest_buttons` in `aidetection/config.py`
-  `DETECTION_DEFAULTS`: `ai_attest_buttons: 'off'`, `attest_pages: 'all'`
-  (`can_enforce: False`); `PAGE_SUBSET_KEYS['attest'] = 'attest_pages'`, so
-  `check_page_subsets` checks the page names at boot. Add it to `AGENT_TEST`
-  if wanted. No participant field, no exit code.
-- **Port, Python.** Copy `attest.py` (`MODES`, `SUFFIX`, `template_vars`); add
-  `attest_vars(player, page_name)` to `aidetection/hooks.py` (returns
-  `attest_mode`, `attest_answer`, `attest_decision`; `'off'` outside
-  `attest_pages`, never raises). Experts sets these on every page from its
-  `DetectionPage` base class; the template has none, so one merge line per
-  decision page's `vars_for_template`:
+- **What.** Loads Prolific's `guard.min.js?t=<token>` on every page, so
+  Prolific's "Auth check: Bots / LLM" columns in its own export get a verdict;
+  keeps STUDY_ID / SESSION_ID on each page URL (`prolificids.js`) and in
+  `participant.prolific_study_id` / `prolific_session_id`.
+- **Why not now.** A third-party script on every page of every study (privacy,
+  CSP, an outside dependency that can change or break a page), a secret token
+  per study, and the verdict lives in Prolific's export, not ours. Julian:
+  future idea.
+- **Port.** A switch `prolific_authcheck` (off) in `config.py`; env
+  `PROLIFIC_AUTHCHECK_TOKEN` (never in git; a prelaunch problem when the switch
+  is on and the env is missing); the script tag in `html/assets.html`; the ids
+  saved on `_templates/room_welcome.html` and carried by a small script; storing
+  them through `hooks.page_post` (the POST hook now exists on every page, so no
+  new hook lines in the apps). Port from `aidetection/authcheck.py`,
+  `_static/global/js/prolificids.js`, tests `tests/test_prolific_authcheck_http.py`.
 
-  | file | the line |
-  |---|---|
-  | `main/__init__.py` `task_template_vars` | `**aidetection_hooks.attest_vars(player, ...)` (covers every `TaskPage`) |
-  | `intro/__init__.py` `quiz.vars_for_template` | the same |
-  | `outro/__init__.py` `Demographics.vars_for_template` | the same |
-  | `outro/__init__.py` `Feedback` | the same (it has no `vars_for_template` yet: add one) |
+### Left out on purpose
 
-- **Port, templates.** On each decision submit only: `main/game.html` Next
-  (and the study's own task pages), `intro/templates/quiz.html` Next (not Skip,
-  not Re-read), `outro/Demographics.html` Next, `outro/Feedback.html` Next,
-  optionally `aidetection/html/ai_self_report.html`. Experts pattern, guarded
-  by `is_defined('attest_mode')`: visible = suffix appended to `value` plus
-  `data-attest`; hidden = `aria-label` and `data-attest` carry the full text,
-  `value` unchanged. The template's buttons are `<input type="submit">`, which
-  cannot hold a span, so no CSS is needed; a `<button>` would need the
-  `.attest-sr` clip class (copy of `.ai-notice-sr` in `html/assets.html`).
-  Keep `class="next-button"` (global.js's Enter key targets it).
-- **Port from.** `aidetection/attest.py`, the `attest` block of
-  `aidetection/detectionpage.py` `get_context_data`, the button tags in
-  `intro/templates/quiz.html`, `outro/exit_battery_b.html`,
-  `main/ls_step_rule.html`; tests `tests/test_ai_detection_http.py` section N,
-  `tests/test_ai_detection_browser_http.py` section 6.
-
-### The others
-
-- **Prolific authenticity check** (`authcheck.py`). Loads Prolific's
-  `guard.min.js?t=<token>` on every page so Prolific's "Auth check: Bots / LLM"
-  columns get a verdict; keeps STUDY_ID / SESSION_ID on each page URL
-  (`prolificids.js`) and in `participant.prolific_study_id` /
-  `prolific_session_id`. Port: switch `prolific_authcheck`, env
-  `PROLIFIC_AUTHCHECK_TOKEN` (never in git), an include in `css_bundle.html`,
-  the ids saved on `_templates/room_welcome.html`, and a POST hook to store
-  them (same hook as the page-watch POST channel below). A third-party script
-  on every page.
-- **Per-page trace** (`pagetrace.py`, JS `telemetrycapture.js`, `focustrace.js`,
-  `pagetrace.js`). Hidden inputs on every page with an input: telemetry JSON,
-  focus departures, cursor exits, resizes, posted with the page's form as
-  per-app Player columns (`<prefix>telemetry`, `<prefix>focus_loss_count`, ...).
-  The template already has its own telemetry (`core/common.py`,
-  `telemetry_welcome` / `telemetry_quiz`) and the page watch covers most of
-  the rest; port only for per-field detail. Needs Player columns per app and a
-  form-fields hook per traced page.
-- **`tab_record_only`** (`aidetect.tab_live`, `tab_vars`). One switch that turns
-  every enforcing tab-monitor page into record-only (`tab_observed_*`, no
-  overlay, nobody removed), for agent test runs. Port: a key in the settings
-  block, read in `core/participant_tab_monitor.py` / the monitor's live
-  handler in `core/common.py`.
-- **DOT-BI retry and variant log** (`dotbi.py`). One retry with a fresh variant
-  after a wrong answer (`MAX_TRIES = 2`, `variant_for_try`), logged in
-  `bot_dotbi_attempts`, `bot_dotbi_variant`, `bot_dotbi_log`. The template's
-  DOT-BI (`core/dot_bi.py`, Experts' source) has one try. Port: those
-  functions into `core/dot_bi.py`, the participant fields, the retry branch
-  in `before.DotBiGate` and `before/dot_bi.html`.
-- **Welcome decoy split** (`aidetect.welcome_decoy_active` /
-  `welcome_decoy_armed`). Keys `welcome_decoy`, `welcome_decoy_armed` (None =
-  follow `bot_detection` / `bot_detection_armed`), so the invisible consent
-  checkbox can run without DOT-BI, or recorded while DOT-BI is armed. Port:
-  two keys and the two functions, used where `before.welcome` and
-  `core/common.py` read the bot-detection switches.
-- **Pre-agreement record-only marker watch** (`agentmarker.PRE_AGREEMENT_PAGES`).
-  Runs the AI-panel watcher from the first page, record-only (mode
-  `pre_agreement`, never counted, no overlay) until the participant agreed.
-  Here the `before` pages before `TabMonitorAgree` (startpage, welcome,
-  ConfirmProlificID) have no live socket, so a port needs a reporting channel
-  there (a live method or the beacon) plus the page list in `agentmarker.py`.
-- **Page watch POST channel** (`pagewatch.store_from_post`, field
-  `pagewatch_final`). The final snapshot rides the page's own POST, so the
-  submit click is kept even though oTree drops live messages that arrive
-  after the POST. Here the last snapshot of a submitted page comes by beacon
-  only, and `pagewatch.js` drops a beacon over `BEACON_MAX` = 60 000
-  characters (~60 kB), which a busy page can exceed. Port = restore the
-  hidden-input write in `pagewatch.js`'s `writeFinal` (the template port
-  replaced it with a beacon), place the input, and a `post()` override calling
-  `store_from_post` on `core/devicelock.DeviceLockedPage` (base of every page
-  but `startpage` and `welcome`) and on those two.
-- **AI tick as a required form field** (`ainotice.py`, `TICK_FIELD =
-  'ai_agree'`). Experts puts the AI line on a page as its own required
-  checkbox, stored as `intro.Player.ai_agree` (plus `participant.ai_notice_shown`),
-  with `ai_notice_visible_pages` / `ai_notice_fallback_pages` choosing the
-  page. Here it is one more statement covered by "I agree" on
-  `before.TabMonitorAgree`, so nothing separate is recorded. Port: a
-  BooleanField on `before.Player`, the checkbox in
-  `aidetection/html/ai_notice_line.html`, a required-tick check in
-  `TabMonitorAgree`.
+- **Round traps** (Experts `aidetect.py` TRAPS: hidden checkbox, button, extra
+  input on the round page). Tied to the Experts light-switch task; the
+  template's task is a placeholder each study replaces. A study could port them
+  onto its own task page (Player columns + the hidden controls).
+- **The `DetectionPage` base class and the one merged exit page.** The template
+  has its own bases (`DeviceLockedPage`, the monitored bases) and endings; the
+  hook lines reuse them instead.
+- **The Experts coverage checker** (`tests/test_detection_coverage_http.py`):
+  checks Experts' own page list; here the boot check plus the journey's "every
+  page has a trace" assertion cover the same ground.
+- **The run-notes box**: an Experts admin convenience, not detection.
+- **The Experts trace's cursor / resize / focus parts and its per-app Player
+  columns**: see "Per-page trace" above (the page watch records them; one
+  participant dict instead of columns).

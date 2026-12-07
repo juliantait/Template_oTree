@@ -39,7 +39,8 @@
             {# THE CHALLENGE — revealed by JS (hidden by default). #}
             <div class="dotbi-challenge">
                 <p class="section-text">
-                    Watch the moving image below for a moment, then type the
+                    {% if is_defined('dotbi_retry') and dotbi_retry %}This is a new image, and your last try.
+                    {% endif %}Watch the moving image below for a moment, then type the
                     number you see.
                 </p>
                 <div class="dotbi-stage">

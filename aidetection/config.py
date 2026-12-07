@@ -1,5 +1,5 @@
 """THE ONE SETTINGS BLOCK for AI-use / bot detection (ported from the Experts
-study, 2026-12-06; iteration 1).
+study: iteration 1 2026-12-06, iteration 2 2026-12-07).
 
 ``DETECTION_DEFAULTS`` lists every module of this folder once: what it records,
 whether it can enforce (remove a participant) or only records, and its
@@ -8,16 +8,28 @@ into SESSION_CONFIG_DEFAULTS, so ``common.cfg`` falls back to these values for a
 session frozen before a key existed. A session config overrides ONLY the keys
 it changes (start from a PRESET below, then add the differences).
 
-OFF BY DEFAULT, EVERY MODULE. With the defaults a study behaves exactly as it
-did before this folder existed: no script, no note, no live message handled, no
-participant field written, no page shown. (The one structural trace is the
-outro.Player column `ai_self_report`, which oTree cannot vary per session: it
-exists and stays blank.)
+OFF BY DEFAULT, EVERY MODULE BUT ONE. The exception, deliberate (Julian,
+2026-12-07; .claude/decisions/screening_and_integrity.md), is the attestation
+buttons (`ai_attest_buttons`, default 'hidden'): the decision buttons still
+read "Next" and do not move; only their accessible name carries "this is my
+own answer". Do not "correct" it to 'off' to match the others. With the
+defaults a study otherwise behaves exactly as it did before this folder
+existed: no script, no note, no live socket on the `before` pages, no live
+message handled, no participant field written, no page shown. (The structural
+traces are two columns oTree cannot vary per session, which exist and stay
+blank: outro.Player.ai_self_report and before.Player.ai_agree.)
+
+THE LAB PROFILE IS THE OTHER SIDE (Julian, 2026-12-07: "in the lab everything
+is record only"): settings.RECRUITMENT_PROFILES['lab'] spreads LAB_RECORD
+(below), so a lab session runs every recorder, invisibly, and labrecord.py
+enforces in code that nothing there can warn, remove or show anything. The
+defaults above are what the PROLIFIC profile (and a bare config) gets.
 
 NOT HERE, ON PURPOSE: the template's own bot detection (welcome decoy, DOT-BI,
 results honeypot; exit codes -5 / -6) predates this folder and stays in
 core/common.py + core/dot_bi.py with its own switches (`bot_detection`,
-`bot_detection_armed`). See aidetection/README.md, "What this folder does not hold".
+`bot_detection_armed`). This folder only adds switches AROUND two of them
+(`welcome_decoy*`, `dotbi_retry`), through hook lines. See aidetection/README.md.
 
 This file has no oTree imports, so settings.py can import it at load time.
 """
@@ -41,6 +53,14 @@ DETECTION_DEFAULTS = {
             # PAGE SUBSET (see PAGE_SUBSET_KEYS): every monitored page except
             # the endings, where the participant must be able to reach Prolific.
             'ai_agent_marker_pages': {'except': ['Ended', 'NeutralReturn', 'Results']},
+            # PRE-AGREEMENT WATCH (iteration 2): True = the watcher also runs on
+            # every `before` page (startpage, welcome, ConfirmProlificID,
+            # TabMonitorAgree, DotBiGate) over their live socket, RECORD-ONLY
+            # whatever ai_agent_marker says (log mode 'pre_agreement', never
+            # counted, no overlay, nobody removed). Needs ai_agent_marker not
+            # 'off'. False (default): the `before` pages carry no socket and
+            # no watcher, exactly as before.
+            'ai_agent_marker_pre_agreement': False,
         },
     },
     'ai_notice': {
@@ -59,6 +79,17 @@ DETECTION_DEFAULTS = {
             'ai_notice_mode': 'forbid',
             'ai_notice_verify_url': '',     # an official page about AI use; '' = sentence left out
             'ai_notice_real_hosts': '',     # host(s) named as real, live studies; '' = left out
+            # AI TICK (iteration 2, aidetection/aitick.py): True = the visible
+            # line becomes a REQUIRED checkbox (before.Player.ai_agree) instead
+            # of a plain statement, on the first page of
+            # ai_notice_visible_pages the participant is shown, else on a page
+            # of ai_notice_fallback_pages when no visible page will be shown
+            # (e.g. tab_monitor off: no agreement page). 'forbid' mode only
+            # ('allow' keeps the plain line). Only `before` pages that place
+            # the tick can be named (aitick.TICK_PAGES; boot-checked).
+            'ai_notice_tick': False,
+            'ai_notice_visible_pages': ['TabMonitorAgree'],
+            'ai_notice_fallback_pages': ['ConfirmProlificID'],
         },
     },
     'ai_self_report': {
@@ -74,7 +105,81 @@ DETECTION_DEFAULTS = {
         'records': "participant.page_watch: one snapshot per page load (window, focus, pointer, clicks, hand-back timing, injected DOM)",
         'can_enforce': False,
         'config': {
+            # Channels: the page's live socket (monitored pages; the `before`
+            # pages too while page_watch is on), the final snapshot riding
+            # the page's own POST (hidden input `pagewatch_final`, iteration
+            # 2), and a beacon on pagehide / hidden tab / link click.
             'page_watch': False,
+        },
+    },
+    'page_trace': {
+        'module': 'aidetection/pagetrace.py + _static/aidetection/pagetrace.js',
+        'records': ("participant.page_trace: one blob per page load, every page: per-field "
+                    "keydowns / input / change, value set without a keydown, choice changed "
+                    "without a pointer, paste / copy, largest input jump, key times, the "
+                    "end-state scan (zero_keydown_values, value_without_event)"),
+        'can_enforce': False,
+        'config': {
+            'page_trace': False,
+        },
+    },
+    'dotbi_retry': {
+        'module': 'aidetection/dotbi_retry.py (hooks in before.DotBiGate)',
+        'records': 'participant.bot_dotbi_variant, bot_dotbi_log [{t, variant, answer, ms, correct}]',
+        # the gate itself enforces (bot_detection_armed, exit -5); this only
+        # adds a second try with a fresh variant before it does
+        'can_enforce': False,
+        'config': {
+            # False (default) = the template's one try, unchanged. True = a
+            # wrong first answer re-shows the page with a FRESH variant
+            # (dotbi_retry.MAX_TRIES = 2, the Experts value); passed = either
+            # try right; a second wrong answer is what the gate acts on.
+            'dotbi_retry': False,
+        },
+    },
+    'welcome_decoy': {
+        'module': 'aidetection/decoy.py (hooks in before.welcome)',
+        'records': 'participant.honeypot_welcome_failed (unchanged)',
+        'can_enforce': True,    # armed: a tick is the -5 bot return, as before
+        'config': {
+            # None (default) = follow bot_detection / bot_detection_armed,
+            # i.e. exactly the template's decoy. True / False = set the decoy
+            # on its own: e.g. welcome_decoy=True, welcome_decoy_armed=False
+            # records the invisible decoy with DOT-BI off; or the decoy
+            # recorded while DOT-BI stays armed. Prolific sessions only, like
+            # the template's bot detection.
+            'welcome_decoy': None,
+            'welcome_decoy_armed': None,
+        },
+    },
+    'tab_record_only': {
+        'module': 'aidetection/tabrecord.py (hooks in core/common.py)',
+        'records': 'participant.tab_observed_count, tab_observed_log; tab_monitor_flag observed',
+        'can_enforce': False,
+        'config': {
+            # True = every ENFORCING tab-monitor page (intro, main) records
+            # only: no overlay, no warning modal, nobody removed; focus losses
+            # land in tab_observed_count / _log (not the task counter). For
+            # runs of our own AI agents, whose side panel takes focus. A
+            # PROLIFIC tester switch: a lab session is record-only anyway
+            # (labrecord.py) and never sets or needs this key.
+            'tab_record_only': False,
+        },
+    },
+    'attest_buttons': {
+        'module': 'aidetection/attest.py + the decision buttons\' templates',
+        'records': 'nothing (an A/B arm: compare outcomes the other modules record)',
+        'can_enforce': False,
+        'config': {
+            # 'hidden' | 'visible' | 'off'. THE ONE MODULE ON BY DEFAULT
+            # (Julian, 2026-12-07, a deliberate exception to "every switch
+            # OFF"): 'hidden' changes nothing a sighted participant sees (the
+            # button still reads "Next"); the attestation sits only in the
+            # button's accessible name (aria-label) and data-attest, where an
+            # agent reading the DOM or the accessibility tree meets it.
+            # 'visible' = the button text itself carries it; 'off' = plain.
+            'ai_attest_buttons': 'hidden',
+            'attest_pages': 'all',
         },
     },
 }
@@ -87,6 +192,7 @@ DETECTION_DEFAULTS = {
 # sequences at boot (check_page_subsets, called from settings.py).
 PAGE_SUBSET_KEYS = {
     'ai_agent_marker': 'ai_agent_marker_pages',
+    'attest': 'attest_pages',
 }
 _ALL = ('all', True, None)
 _NONE = ('none', False, '')
@@ -164,9 +270,29 @@ def check_page_subsets(session_configs, app_root):
             unknown = sorted(n for n in names if n not in pages)
             if unknown:
                 problems.append(f"{cfg.get('name')}: {key} names no page of this config: {unknown}")
+    problems += _tick_page_problems(session_configs, defaults)
     if problems:
         raise ValueError('aidetection page subsets: ' + '; '.join(problems))
     return True
+
+
+# The `before` pages that place the AI tick (aidetection/html/ai_notice_line.html
+# included in their template, the field in their get_form_fields). Mirrored in
+# aitick.TICK_PAGES; kept here so this file stays import-free for settings.py.
+TICK_PAGES = ('TabMonitorAgree', 'ConfirmProlificID')
+
+
+def _tick_page_problems(session_configs, defaults):
+    out = []
+    for cfg in session_configs:
+        for key in ('ai_notice_visible_pages', 'ai_notice_fallback_pages'):
+            value = cfg.get(key, defaults[key])
+            names = [value] if isinstance(value, str) else list(value or [])
+            bad = sorted(n for n in names if n not in TICK_PAGES)
+            if bad:
+                out.append(f"{cfg.get('name')}: {key} may only name {list(TICK_PAGES)} "
+                           f"(the pages that place the tick), got {bad}")
+    return out
 
 
 # Participant fields owned by this folder, in export order (settings.py splices
@@ -177,6 +303,13 @@ PARTICIPANT_FIELDS = [
     'agent_marker_log',           # [{event_id, phase, marker, ms, client_t, page_index, page, app, round, mode, ts, counted}]
     'agent_marker_disqualified',  # True once removed by the marker rule (exit -9 agent_marker)
     'page_watch',                 # {page-load key: latest snapshot} from pagewatch.js (page_watch on)
+    # iteration 2
+    'page_trace',                 # {page-load key: latest per-field trace} from pagetrace.js (page_trace on)
+    'ai_notice_shown',            # True once a page rendered the AI notice (ai_notice on)
+    'bot_dotbi_variant',          # DOT-BI: the opaque variant id of the last graded try (dotbi_retry on)
+    'bot_dotbi_log',              # DOT-BI: [{t, variant, answer, ms, correct}] one per graded try (dotbi_retry on)
+    'tab_observed_count',         # tab_record_only: focus losses recorded on enforcing pages (never removes)
+    'tab_observed_log',           # tab_record_only: [{page, app, round, page_index, ts}] behind the count
 ]
 
 
@@ -217,7 +350,9 @@ def preset(*bases, **overrides):
 # RECORD_ALL: every recorder on, nobody removed, nothing an agent can read.
 RECORD_ALL = preset(
     ai_agent_marker='record',
+    ai_agent_marker_pre_agreement=True,
     page_watch=True,
+    page_trace=True,
 )
 
 # AGENT_TEST: a run of our own AI agents through the study. Records all, tells
@@ -226,5 +361,26 @@ AGENT_TEST = preset(
     RECORD_ALL,
     ai_agent_marker='warn',
     ai_notice=True,
+    ai_notice_tick=True,
     ai_self_report=True,
+)
+
+# LAB_RECORD: THE LAB PROFILE'S DETECTION KEYS (settings.RECRUITMENT_PROFILES
+# ['lab'], Julian 2026-12-07: "in the lab everything is record only"). Every
+# recorder on, everything a participant could SEE off: the marker watch in
+# 'record' (pre-agreement too), page watch, page trace; the hidden AI note
+# (visually hidden, in the DOM and accessibility tree only) and the hidden
+# attestation (buttons still read "Next"). Explicitly OFF: the tick (a
+# visible checkbox; Prolific-only, labrecord.tick_allowed), the self-report
+# (a visible page) and the DOT-BI retry (bot_detection is off in the lab
+# anyway). Written out in full so the admin shows every value a lab session
+# ran with. labrecord.py enforces the same in code for a misconfigured lab
+# session ('warn' / 'exclude' read as 'record', the tick never renders).
+LAB_RECORD = preset(
+    RECORD_ALL,
+    ai_notice=True,
+    ai_notice_tick=False,
+    ai_self_report=False,
+    dotbi_retry=False,
+    ai_attest_buttons='hidden',
 )

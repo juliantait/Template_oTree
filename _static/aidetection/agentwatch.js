@@ -4,7 +4,9 @@
    Loaded from aidetection/html/assets.html when the session config
    ai_agent_marker is not 'off'. It RUNS only where the server put
    js_vars.AGENT_MARKER (agentmarker.js_vars, spread into the monitored pages'
-   js_vars by core/common.monitor_js_vars*): mode ('record' | 'warn' |
+   js_vars by core/common.monitor_js_vars*; on the `before` pages, while
+   ai_agent_marker_pre_agreement is on, agentmarker.js_vars_before through
+   aidetection/hooks.page_context, always mode 'record'): mode ('record' | 'warn' |
    'exclude'; the outro always gets 'record'), max, count, open (a counted
    showing is still open on this page index: a reload, not a new showing),
    page_index, and the overlay texts (one copy, on the server).

@@ -63,9 +63,50 @@ sequence gains AISelfReport before Results, every page carries the hidden AI
 notice, the monitored pages carry the AI-panel watcher config, and the
 participant must still FINISH with exit code 1. Without it (the default) the
 journey asserts the opposite: no page carries any of it. Run it both ways.
+Iteration 2 (2026-12-07) adds to ON: the pre-agreement watcher on the `before`
+pages (record mode, over their live socket), the required AI tick on the
+agreement page, the DOT-BI retry, tab_record_only and the per-page trace: the
+journey carries each page's final trace on its POST, exactly as
+pagetrace.js's form channel does (Results, never submitted, by the trace
+beacon), and asserts participant.page_trace holds an entry for EVERY page of
+the sequence, the `before` pages included. (This HTTP walk runs no
+JavaScript, so it proves the server side of every page; that the script
+itself reports from every page in a real browser is
+scripts/tests/aidetection2_browser_check.py.) OFF asserts the reverse: no
+`before` page opens a live socket, no trace is stored; and the one module
+ON BY DEFAULT, the hidden attestation, is present on the quiz and task Next
+buttons while they still read "Next".
+
+THE LAB IS RECORD-ONLY (aidetection/labrecord.py, Julian 2026-12-07: "in the
+lab everything is record only"). The lab profile now runs the tab monitor and
+the AI-detection recorders, invisibly. So the LAB journeys assert, in every
+mode: the page order is unchanged (no agreement page); no page carries a
+visible AI statement or tick; every page carries the hidden note, the `before`
+pages a socket and the record-only watcher, the monitored pages the tab
+monitor armed WITHOUT an agreement (TAB_MONITOR_ARMED) and record-only
+(ejects false); and every recorder STORED data: three focus losses sent over
+the instructions page's real live socket land in tab_observed_count (flag
+'observed', nobody removed), the focus trace of every round (export), a page
+trace and a page-watch snapshot for every page incl. the `before` pages, and
+the AI-panel marker log (absent for this participant: no assistant). A second
+lab journey is MISCONFIGURED (ai_agent_marker='exclude', ai_notice_tick on):
+two AI-panel showings are recorded in 'record' mode, no tick renders, and the
+participant still FINISHES. The OFF assertions (no AI notice, no `before`
+socket, no trace) now apply to prolific only.
+
+VISIBLE TEXT AGAINST A BASELINE (JOURNEY_TEXT_DUMP / JOURNEY_TEXT_BASELINE):
+set JOURNEY_TEXT_DUMP=<file> to write every page's visible text (scripts,
+styles, tags, the visually hidden AI note and digits stripped) per config; set
+JOURNEY_TEXT_BASELINE=<file> to a dump taken on the commit before the lab
+rule (main 9ce071a) and the LAB journey asserts every page reads exactly as
+it did. That the hidden note really is invisible, and that no overlay ever
+shows, is the browser check's job (scripts/tests/aidetection_lab_browser_check.py).
 
 Exit 0 = the participant finished. Never touches a real database.
 """
+import asyncio
+import html as _html
+import json
 import os
 import re
 import sys
@@ -92,7 +133,82 @@ CONFIGURED_RETURN_URL = 'https://app.prolific.com/'
 # (aidetection/config.py), spelled out so the REST call needs no repo import.
 AIDETECTION_ON = os.environ.get('AIDETECTION_ON') == '1'
 AIDETECTION_FIELDS = dict(ai_agent_marker='warn', ai_notice=True,
-                          ai_self_report=True, page_watch=True)
+                          ai_self_report=True, page_watch=True,
+                          # iteration 2 (the attestation buttons are on by default)
+                          ai_agent_marker_pre_agreement=True, ai_notice_tick=True,
+                          page_trace=True, dotbi_retry=True, tab_record_only=True)
+BEFORE_PAGES = ('startpage', 'welcome', 'ConfirmProlificID', 'TabMonitorAgree', 'DotBiGate')
+# THE LAB (aidetection/labrecord.py): a misconfigured lab session must still
+# record only. Markup a participant would SEE if any AI module showed itself:
+VISIBLE_AI = ('id="ai_notice_visible"', 'name="ai_agree"', 'id="tabmon-overlay"',
+              'id="tabmon-modal"')
+LAB_MISCONFIG = dict(ai_agent_marker='exclude', ai_notice_tick=True, ai_notice=True)
+LAB_FOCUS_LOSSES = 3
+TEXT_DUMP = os.environ.get('JOURNEY_TEXT_DUMP')
+TEXT_BASELINE = os.environ.get('JOURNEY_TEXT_BASELINE')
+_text_dump = {}
+_JSVARS_RE = re.compile(r'var js_vars = (\{.*?\});</script>', re.S)
+_SOCKET_RE = re.compile(r'id="otree-live"[^>]*data-socket-url="([^"]+)"')
+
+
+def js_vars_of(text):
+    m = _JSVARS_RE.search(text or '')
+    try:
+        return json.loads(m.group(1)) if m else {}
+    except ValueError:
+        return {}
+
+
+def visible_text(text):
+    """What a sighted participant reads: scripts, styles, comments, the
+    visually hidden AI note (class ai-notice-sr; its invisibility is measured
+    in the browser check) and every tag removed; digits blanked (amounts,
+    codes and timers vary between runs); oTree's DEBUG panel cut off."""
+    t = (text or '').split('class="card debug-info"')[0]   # oTree's DEBUG panel (devserver only; random codes)
+    t = re.sub(r'(?is)<(script|style)\b.*?</\1>', ' ', t)
+    t = re.sub(r'(?s)<!--.*?-->', ' ', t)
+    t = re.sub(r'(?is)<div class="ai-notice-sr"[^>]*>.*?</div>', ' ', t)
+    t = re.sub(r'(?s)<[^>]+>', ' ', t)
+    t = _html.unescape(t)
+    t = re.sub(r'\d', '#', t)
+    t = ' '.join(t.split())
+    # WHICH rounds are paid is drawn at random (outro/payment_rule.py): the
+    # receipt's "paid" markers move between runs, the rest of it does not
+    return t.replace('Round # paid €', 'Round # €')
+
+
+def live_send(base, html_text, messages):
+    """Send each message on the page's OWN live socket (oTree's
+    data-socket-url) and collect the replies, as the browser would."""
+    m = _SOCKET_RE.search(html_text or '')
+    if not m:
+        return None
+    url = base.replace('http://', 'ws://').replace('https://', 'wss://') + m.group(1).replace('&amp;', '&')
+
+    async def run():
+        import websockets
+        replies = []
+        async with websockets.connect(url) as ws:
+            for msg in messages:
+                await ws.send(json.dumps(msg))
+                try:
+                    replies.append(json.loads(await asyncio.wait_for(ws.recv(), 3)))
+                except asyncio.TimeoutError:
+                    replies.append(None)
+        return replies
+    return asyncio.run(run())
+
+
+def export_wide_row(base, session_code):
+    """The participant's row of oTree's wide export (the one participant)."""
+    import csv
+    import io
+    r = requests.get(base + '/api/export_wide', params={'session_code': session_code})
+    r.raise_for_status()
+    rows = list(csv.DictReader(io.StringIO(r.text)))
+    return rows[0] if rows else {}
+ATTEST_ANSWER = 'aria-label="Next: this is my own answer"'
+ATTEST_DECISION = 'aria-label="Next: this is my own decision"'
 
 _failures = []
 
@@ -139,7 +255,7 @@ def participant_code(url):
     return None
 
 
-def create_room_session(base, config, label):
+def create_room_session(base, config, label, extra=None):
     """Create a session BOUND TO THE ROOM, with one participant."""
     r = requests.post(base + '/api/sessions', json={
         'session_config_name': config,
@@ -147,7 +263,8 @@ def create_room_session(base, config, label):
         'room_name': ROOM,
         'modified_session_config_fields': {
             'prolific_screenout_return_url': CONFIGURED_RETURN_URL,
-            **(AIDETECTION_FIELDS if AIDETECTION_ON else {})},
+            **(AIDETECTION_FIELDS if AIDETECTION_ON else {}),
+            **(extra or {})},
     })
     r.raise_for_status()
     return r.json()
@@ -185,10 +302,13 @@ def enter_room(session_obj, label):
     return s, r
 
 
-def journey(base, config, label):
+def journey(base, config, label, extra=None, dump_key=None):
     """Drive ONE participant all the way through, and assert they finished."""
-    section(f'{config}: one participant, room entry to the final page')
-    created = create_room_session(base, config, label)
+    lab = config == 'lab'
+    misconfig = bool(extra)
+    section(f'{config}: one participant, room entry to the final page'
+            + (f' (MISCONFIGURED lab: {extra})' if misconfig else ''))
+    created = create_room_session(base, config, label, extra)
     created['_base'] = base
     session_code = created['code']
     cfg = session_config(base, session_code)
@@ -205,6 +325,12 @@ def journey(base, config, label):
 
     seen = []                 # every page name, in the order the participant met it
     ai_note_pages, ai_marker_pages = [], []   # AI detection markup, per page met
+    live_before, trace_keys, attest_pages = [], [], []   # iteration 2
+    texts = []                                  # (page, visible text), the baseline compare
+    lab_visible_ai, lab_unarmed, lab_marker_modes = [], [], set()   # the lab rule
+    focus_replies = marker_replies = None
+    focus_trace_pages = []
+    recorders_on = AIDETECTION_ON or lab        # the lab profile runs page watch + trace
     quiz_failed_once = False
     answers = {}
     for step in range(400):
@@ -221,7 +347,49 @@ def journey(base, config, label):
             ai_note_pages.append(name)
         if '"AGENT_MARKER"' in r.text:
             ai_marker_pages.append(name)
+        if name in BEFORE_PAGES and 'id="otree-live"' in r.text:
+            live_before.append(name)
+        texts.append((name, visible_text(r.text)))
+        if lab:
+            if any(v in r.text for v in VISIBLE_AI):
+                lab_visible_ai.append(name)
+            jv = js_vars_of(r.text)
+            if (jv.get('AGENT_MARKER') or {}).get('mode'):
+                lab_marker_modes.add(jv['AGENT_MARKER']['mode'])
+            tm = jv.get('TAB_MONITOR_CONFIG')
+            if name not in BEFORE_PAGES and name not in ('Results', 'Ended') and not (
+                    tm and tm.get('ejects') is False and jv.get('TAB_MONITOR_ARMED') is True):
+                lab_unarmed.append(name)
+            if name == 'instructing' and focus_replies is None:
+                # three focus losses on the page's real socket, as tab_monitor.js
+                # sends them; and (misconfigured) two AI-panel showings
+                idx = (tm or {}).get('page_index')
+                focus_replies = live_send(base, r.text, [
+                    {'type': 'focus_loss', 'event_id': f'journey-f{i}', 'count': i + 1,
+                     'timestamp': 1, 'page': '/x', 'page_index': idx}
+                    for i in range(LAB_FOCUS_LOSSES)])
+                if misconfig:
+                    marker_replies = live_send(base, r.text, [
+                        {'type': 'agent_marker', 'event_id': f'journey-m{i}', 'phase': 'shown',
+                         'marker': 'claude_icon', 'ms': 5, 't': 1, 'page_index': idx}
+                        for i in range(2)])
+        if ((ATTEST_ANSWER in r.text or ATTEST_DECISION in r.text)
+                and 'value="Next" class="next-button"' in r.text):
+            attest_pages.append(name)
+        # the page-trace key pagetrace.js builds: '<app in URL>/<Page>#<index>'
+        _parts = str(r.url).split('?')[0].strip('/').split('/')
+        _i = _parts.index('p') if 'p' in _parts else -1
+        trace_key = (f'{_parts[_i + 2]}/{_parts[_i + 3]}#{_parts[_i + 4]}'
+                     if _i >= 0 and len(_parts) >= _i + 5 else None)
+        if trace_key and trace_key not in trace_keys:
+            trace_keys.append(trace_key)
         if name in ('Results', 'Ended'):
+            if recorders_on and trace_key:
+                # Results is never submitted: its last trace / snapshot go by beacon
+                s.post(base + '/pagetrace_beacon', data=json.dumps(
+                    {'pc': p_code, 'trace': {'page': trace_key, 't_epoch': 1, 'dur': 1, 'seq': 1}}))
+                s.post(base + '/pagewatch_beacon', data=json.dumps(
+                    {'pc': p_code, 'snap': {'page': trace_key, 't_epoch': 1, 'dur': 1}}))
             break             # a terminal page: stop here and inspect the record
 
         fp = FormParser()
@@ -253,8 +421,22 @@ def journey(base, config, label):
             overrides['participant_id_external'] = label
         elif name == 'AISelfReport':
             overrides['ai_self_report'] = 'no'
+        if AIDETECTION_ON and name == 'TabMonitorAgree':
+            check('name="ai_agree"' in r.text, 'AI DETECTION ON: the agreement page carries the required AI tick')
+            overrides['ai_agree'] = 'True'
 
+        if 'name="focus_trace_departures"' in r.text:
+            # what focus_trace.js writes into the page's hidden inputs
+            focus_trace_pages.append(name)
+            overrides['focus_trace_departures'] = '1'
+            overrides['focus_trace_unfocused_ms'] = '1500'
         payload = build_payload(fp.inputs, overrides, answers, warn=False)
+        if recorders_on and trace_key:
+            # what pagetrace.js's / pagewatch.js's form channels add at the
+            # submit (hidden inputs the scripts create, so not parsed inputs)
+            payload['pagetrace_final'] = json.dumps(
+                {'page': trace_key, 't_epoch': 1, 'dur': 1, 'seq': 1, 'fields': {}})
+            payload['pagewatch_final'] = json.dumps({'page': trace_key, 't_epoch': 1, 'dur': 1})
         post_url = fp.action if (fp.action and fp.action.startswith('http')) else r.url
         r = s.post(post_url, data=payload, allow_redirects=True)
 
@@ -324,6 +506,13 @@ def journey(base, config, label):
                     + ['Demographics', 'Results'])
     if AIDETECTION_ON:
         expected = expected[:-1] + ['AISelfReport', 'Results']
+    if TEXT_DUMP:
+        # keyed with the treatment cell: the instructions are cell-specific and
+        # the cell is drawn at random on arrival (before/treatment_assignment.py)
+        _text_dump[dump_key or label] = dict(
+            config=config, treatment_group=participant_state(
+                base, session_code, ['treatment_group']).get('treatment_group'),
+            pages=texts)
     check(seen == expected,
           f'every screen in the real order\n'
           f'      expected: {expected}\n'
@@ -335,14 +524,39 @@ def journey(base, config, label):
         check(ai_note_pages == seen,
               f'AI DETECTION ON: the hidden AI notice is on every page '
               f'(missing on {[p for p in seen if p not in ai_note_pages]})')
-        check(set(ai_marker_pages) >= {'instructing', 'quiz'} | set(TASK_PAGES)
-              and not set(ai_marker_pages) & {'welcome', 'Results', 'Ended'},
+        before_met = [p for p in seen if p in BEFORE_PAGES]
+        check(set(ai_marker_pages) >= {'instructing', 'quiz'} | set(TASK_PAGES) | set(before_met)
+              and not set(ai_marker_pages) & {'Results', 'Ended'},
               f'AI DETECTION ON: the AI-panel watcher is configured on the monitored '
-              f'pages, not on the entry pages or the ending (on {sorted(set(ai_marker_pages))})')
-    else:
+              f'pages and (pre-agreement, record-only) on the `before` pages, not on the '
+              f'ending (on {sorted(set(ai_marker_pages))})')
+        check(live_before == before_met,
+              f'AI DETECTION ON: every `before` page opens its live socket '
+              f'({live_before} of {before_met})')
+        st_t = participant_state(base, session_code, ['page_trace', 'ai_notice_shown'])
+        stored = st_t.get('page_trace') or {}
+        check(trace_keys and all(k in stored for k in trace_keys),
+              f'AI DETECTION ON: participant.page_trace has an entry for every page of the '
+              f'sequence, the `before` pages included (missing {[k for k in trace_keys if k not in stored]}'
+              f' of {len(trace_keys)})')
+        check(st_t.get('ai_notice_shown') is True, 'AI DETECTION ON: ai_notice_shown recorded')
+    elif not lab:
         check(not ai_note_pages and not ai_marker_pages,
               f'AI DETECTION OFF: no page carries the AI notice or the watcher '
               f'(note on {ai_note_pages}, watcher on {ai_marker_pages})')
+        check(not live_before,
+              f'AI DETECTION OFF: no `before` page opens a live socket ({live_before})')
+        st_t = participant_state(base, session_code, ['page_trace'])
+        check(not st_t.get('page_trace'), 'AI DETECTION OFF: no page trace stored')
+    if lab:
+        lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_before,
+                   trace_keys, lab_visible_ai, lab_unarmed, lab_marker_modes, focus_replies,
+                   marker_replies, focus_trace_pages, rounds, misconfig, texts)
+    # THE ONE MODULE ON BY DEFAULT (Julian, 2026-12-07): the hidden attestation
+    # on the decision buttons, which still read "Next". Run either way.
+    check({'quiz', 'GameStart'} <= set(attest_pages),
+          f'the hidden attestation is on the quiz and task Next buttons, which still '
+          f'read "Next" (on {sorted(set(attest_pages))})')
 
     # THE ASSERTION THE WHOLE TEST EXISTS FOR.
     st = participant_state(base, session_code,
@@ -368,10 +582,111 @@ def journey(base, config, label):
               f'({st.get("participant_id_external")!r})')
 
 
+def settings_cells():
+    """The treatment cells (settings.TREATMENT_CELLS), for the text baseline."""
+    import settings
+    return [c if isinstance(c, str) else c.get('name') for c in settings.TREATMENT_CELLS]
+
+
+def lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_before,
+               trace_keys, lab_visible_ai, lab_unarmed, lab_marker_modes, focus_replies,
+               marker_replies, focus_trace_pages, rounds, misconfig, texts):
+    """THE LAB RULE on one finished lab journey (aidetection/labrecord.py)."""
+    tag = 'LAB (misconfigured)' if misconfig else 'LAB'
+    check('TabMonitorAgree' not in seen, f'{tag}: no agreement page in the lab')
+    check(not lab_visible_ai, f'{tag}: no page carries a visible AI statement, tick, overlay '
+                              f'or modal (on {lab_visible_ai})')
+    check(ai_note_pages == seen, f'{tag}: the hidden AI note is on every page '
+                                 f'(missing on {[p for p in seen if p not in ai_note_pages]})')
+    before_met = [p for p in seen if p in BEFORE_PAGES]
+    check(live_before == before_met and set(before_met) <= set(ai_marker_pages),
+          f'{tag}: every `before` page opens its socket and carries the watcher '
+          f'({live_before} of {before_met})')
+    check(lab_marker_modes == {'record'},
+          f"{tag}: the AI-panel watcher runs in 'record' on every page ({sorted(lab_marker_modes)})")
+    check(not lab_unarmed, f'{tag}: every monitored page arms the tab monitor without an '
+                           f'agreement, record-only (not on {lab_unarmed})')
+    check(focus_replies is not None, f'{tag}: the focus losses went over the live socket')
+    check(len(focus_trace_pages) == rounds,
+          f'{tag}: every round carries the focus trace inputs ({len(focus_trace_pages)} of {rounds})')
+    names = ['tab_observed_count', 'tab_observed_log', 'tab_monitor_flag', 'tab_monitor_where',
+             'tab_monitor_disqualified', 'tab_monitor_focus_loss_count', 'page_trace',
+             'page_watch', 'agent_marker_log', 'agent_marker_count', 'agent_marker_disqualified',
+             'ai_notice_shown', 'exit_code']
+    st = participant_state(base, session_code, names)
+    check(st.get('tab_observed_count') == LAB_FOCUS_LOSSES
+          and len(st.get('tab_observed_log') or []) == LAB_FOCUS_LOSSES,
+          f'{tag}: {LAB_FOCUS_LOSSES} focus losses recorded in tab_observed_count / _log '
+          f'({st.get("tab_observed_count")!r})')
+    check(st.get('tab_monitor_flag') == 'observed' and not st.get('tab_monitor_disqualified')
+          and int(st.get('tab_monitor_focus_loss_count') or 0) == 0,
+          f'{tag}: flag observed, nobody removed, the removal counter untouched '
+          f'({st.get("tab_monitor_flag")}, {st.get("tab_monitor_where")})')
+    trace = st.get('page_trace') or {}
+    watch = st.get('page_watch') or {}
+    check(trace_keys and all(k in trace for k in trace_keys),
+          f'{tag}: page_trace has an entry for every page incl. the `before` pages '
+          f'(missing {[k for k in trace_keys if k not in trace]} of {len(trace_keys)})')
+    check(trace_keys and all(k in watch for k in trace_keys),
+          f'{tag}: page_watch has an entry for every page incl. the `before` pages '
+          f'(missing {[k for k in trace_keys if k not in watch]} of {len(trace_keys)})')
+    check(st.get('ai_notice_shown') is True, f'{tag}: ai_notice_shown recorded')
+    log = st.get('agent_marker_log') or []
+    if misconfig:
+        check(marker_replies and all(r and (r.get('live_method_payload', r) or {}).get('action') == 'recorded'
+                                     for r in marker_replies),
+              f'{tag}: two AI-panel showings answered "recorded", never warned / removed '
+              f'({[(r or {}).get("live_method_payload", r) for r in (marker_replies or [])]})')
+        check(len(log) == 2 and all(e.get('mode') == 'record' for e in log)
+              and not st.get('agent_marker_disqualified'),
+              f"{tag}: the marker log holds both showings in 'record' mode, nobody removed ({log})")
+    else:
+        check(not log and not st.get('agent_marker_count') and not st.get('agent_marker_disqualified'),
+              f'{tag}: the AI-panel marker log is empty (no assistant on this participant) ({log})')
+    row = export_wide_row(base, session_code)
+    deps = [row.get(f'main.{n}.player.focus_trace_departures') for n in range(1, rounds + 1)]
+    check(deps == ['1'] * rounds,
+          f'{tag}: the focus trace is stored for every round (export: {deps})')
+    if TEXT_BASELINE and not AIDETECTION_ON:   # ON adds AISelfReport on purpose
+        try:
+            with open(TEXT_BASELINE) as fh:
+                baseline = json.load(fh)
+        except (OSError, ValueError) as e:
+            baseline = None
+            check(False, f'{tag}: could not read the text baseline ({e})')
+        if baseline is not None:
+            tg = participant_state(base, session_code, ['treatment_group']).get('treatment_group')
+            got = [list(t) for t in texts]
+            # the baseline's plain lab journeys in the SAME treatment cell
+            cands = [e['pages'] for e in baseline.values()
+                     if isinstance(e, dict) and e.get('config') == 'lab'
+                     and e.get('treatment_group') == tg and len(e.get('pages') or []) == len(got)]
+            best = min(cands, key=lambda b: sum(x != y for x, y in zip(b, got)), default=[])
+            diff = [(i, b, g) for i, (b, g) in enumerate(zip(best, got)) if b != g]
+            check(cands and not diff,
+                  f'{tag}: every page reads exactly as before the lab rule (main 9ce071a), '
+                  f'cell {tg!r}, {len(got)} pages vs {len(cands)} baseline journey(s) of that cell '
+                  f'(first differences: {diff[:2]})')
+
+
 def main():
     base = (sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8000').rstrip('/')
     journey(base, 'prolific', 'JOURNEY_PRO_1')
     journey(base, 'lab', 'JOURNEY_LAB_1')
+    journey(base, 'lab', 'JOURNEY_LAB_2', extra=LAB_MISCONFIG, dump_key='lab_misconfigured')
+    if TEXT_DUMP:
+        # a baseline needs a plain lab journey in EVERY treatment cell: walk
+        # more until each cell has one (the cell is drawn on arrival)
+        cells = set(settings_cells())
+        for n in range(3, 11):
+            have = {e['treatment_group'] for e in _text_dump.values()
+                    if e['config'] == 'lab' and len(e['pages']) > 5}
+            if cells <= have:
+                break
+            journey(base, 'lab', f'JOURNEY_LAB_{n}')
+        with open(TEXT_DUMP, 'w') as fh:
+            json.dump(_text_dump, fh, indent=1)
+        print(f'  visible text written to {TEXT_DUMP}')
 
     section('SUMMARY')
     if _failures:

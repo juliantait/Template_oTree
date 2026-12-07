@@ -59,8 +59,12 @@ def main():
     server = Server()
     try:
         server.start()
+        # The lab's other recorders off (on in the lab profile since
+        # 2026-12-07, aidetection/labrecord.py): they report over liveSend
+        # too, and this check captures the tab monitor's messages alone.
         sess = api_session(server, 'test', 1, tab_monitor=True, tab_monitor_threshold_ms=400,
-                           tab_monitor_overlay_delay_ms=100, tab_monitor_max_violations=9)
+                           tab_monitor_overlay_delay_ms=100, tab_monitor_max_violations=9,
+                           page_watch=False, page_trace=False, ai_agent_marker='off')
         code = participant_codes(server, sess)[0]
         url = walk_to(server, code, 'instructing')
         url_index = int(URL_RE.search(url).group(2))

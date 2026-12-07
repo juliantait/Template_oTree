@@ -1,13 +1,11 @@
-/* PAGE WATCH — the continuous, every-page trace (branch ai-detection-test,
-   2026-11-27; server half aidetection/pagewatch.py). RECORD-ONLY.
-   PORTED to the oTree template 2026-12-06 from the Experts study, unchanged
-   except the transport: the template has no "form" channel (no POST hook on
-   every page), so the final snapshot at a submit goes out as a beacon
-   (writeFinal below). Loaded from aidetection/html/assets.html only when the
-   session config page_watch is on.
-
-   Loaded from the shared css_bundle.html, so it runs on EVERY participant page
-   (welcome, instructions, Ready screens, rounds, questionnaire, endings) and
+/* PAGE WATCH — the continuous, every-page trace (Experts study, 2026-11-27;
+   server half aidetection/pagewatch.py). RECORD-ONLY.
+   PORTED to the oTree template 2026-12-06 from the Experts study; since
+   iteration 2 (2026-12-07) with all three Experts channels (live, form,
+   beacon; see Transport below). Loaded from aidetection/html/assets.html
+   (included once by the shared css_bundle.html) only when the session config
+   page_watch is on, so it runs on EVERY participant page (startpage,
+   welcome, ID, agreement, instructions, rounds, questionnaire, endings) and
    starts at script load, before the page's own content is parsed. It watches
    until the participant leaves the page (pagehide).
 
@@ -63,17 +61,18 @@
             gaps between activity, and the submit (trigger time, hold,
             isTrusted). Details in the HB block below.
 
-   Transport: the page's live channel (liveSend, type 'pagewatch'), every 2 s
-   while something changed, and on click / submit / pagehide / visibilitychange.
-   Every participant page has a live_method that stores it (TrackedPage, or the
-   page's own live method which forwards it). v3 (2026-11-27, data-loss fix):
-   live messages that arrive after the page's POST are dropped by oTree, so
-   the submit click went missing; the FINAL snapshot now also rides the POST
-   in the hidden input `pagewatch_final` (written synchronously at the
-   navigating click, the submit event and form.submit()), and a sendBeacon to
-   /pagewatch_beacon backs up pagehide / hidden tab / link clicks (pages left
-   without a POST, e.g. Results). The latest snapshot per page load wins
-   (server: highest dur, then seq). v3 also: no teleport across a break in
+   Transport (server: aidetection/pagewatch.py): the page's live socket
+   (liveSend, type 'pagewatch', dispatched by core/livechannel.py), every 2 s
+   while something changed, and on click / submit / pagehide /
+   visibilitychange. The monitored pages always have one; the `before` pages
+   while page_watch is on (aidetection/hooks.page_context); a page without one
+   relies on the next two. Live messages that arrive after the page's POST are
+   dropped by oTree, so the FINAL snapshot also rides the POST in the hidden
+   input `pagewatch_final` (written synchronously at the navigating click, the
+   submit event and form.submit(); stored by aidetection/hooks.page_post), and
+   a sendBeacon to /pagewatch_beacon backs up pagehide / hidden tab / link
+   clicks (pages left without a POST, e.g. Results' link). The latest snapshot
+   per page load wins (server: highest dur, then seq). v3 also: no teleport across a break in
    the pointer stream (leave, blur, hidden tab): reentry_jumps instead. The
    whole body is wrapped: instrumentation must never break the page. */
 (function () {
@@ -120,7 +119,7 @@
         // ---- HB: hand-back timing (v5, 2026-11-30) -----------------------------
         // Per page, page-relative ms (now()), for post-hoc first-input latency,
         // last-value-change -> submit gap, idle before submit and the submit
-        // click itself (scripts/ai_detection_summary.py, HANDBACK). S.hb:
+        // click itself (an Experts analysis, scripts/ai_detection_summary.py there; the template ships none). S.hb:
         //   e      events [t, kind, field, trusted(1/0)(, pm, kd)], cap CAP_HB:
         //          k keydown (no key identity), i input / c change / v value
         //          changed with NO event (found by the 250 ms poll or at the
@@ -694,13 +693,14 @@
         // snapshot per page load (highest dur, then seq), whichever channel
         // brought it (aidetection/pagewatch.py):
         //   live    liveSend every 2 s while something changed, and on every
-        //           click / submit / hide. Live messages that arrive after the
+        //           click / submit / hide (monitored pages; `before` pages
+        //           while page_watch is on). Live messages that arrive after the
         //           page's POST has moved the participant on are DROPPED by
         //           oTree (wrong page), which is how the last events of a
         //           page (the submit click) used to be lost.
         //   form    v3: the final snapshot, written SYNCHRONOUSLY into the
         //           hidden input `pagewatch_final` of the submitted form
-        //           (css_bundle.html places it; created here if missing) at
+        //           (created here; aidetection/hooks.page_post stores it) at
         //           the navigating click, the submit event and form.submit().
         //           It rides the POST, so it cannot be lost or dropped.
         //   beacon  v3: navigator.sendBeacon to /pagewatch_beacon on pagehide,
@@ -743,17 +743,28 @@
             return document.getElementById('form');
         }
         function writeFinal(form, via, ctr) {
-            // TEMPLATE PORT (2026-12-06): the Experts "form" channel wrote the
-            // final snapshot into a hidden input that rode the POST. The
-            // template has no POST hook on every page (the `before` pages
-            // have no shared base class), so the final snapshot goes out as
-            // a BEACON instead, at the same moment (sendBeacon survives the
-            // navigation). A snapshot over the beacon size limit is lost
-            // unless an earlier live message carried most of it.
+            // The FORM channel (restored in iteration 2, 2026-12-07; the
+            // iteration-1 port sent a beacon here instead, which lost a
+            // snapshot over BEACON_MAX): the final snapshot is written
+            // synchronously into the hidden input of the form being
+            // submitted, so it rides the POST. No form: the beacon.
             try {
                 exitT = now();
                 hbSubmit(via || 'submit', ctr);   // v5: mark the submit before the snapshot is taken
-                beacon();
+                if (!form || form.tagName !== 'FORM' || form.id === 'liveform') {
+                    form = document.getElementById('form');
+                }
+                if (!form) { beacon(); return; }
+                var raw = serial('form');
+                if (raw.length > SNAP_MAX) { beacon(); return; }   // the server's cap: live / beacon stand
+                var inputs = form.querySelectorAll('input[name="' + FINAL_NAME + '"]');
+                if (!inputs.length) {
+                    var inp = document.createElement('input');
+                    inp.type = 'hidden'; inp.name = FINAL_NAME;
+                    form.appendChild(inp);
+                    inputs = [inp];
+                }
+                for (var i = 0; i < inputs.length; i++) { inputs[i].value = raw; }
             } catch (e) { /* never block a submit */ }
         }
         function beacon() {

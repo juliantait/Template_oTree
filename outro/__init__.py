@@ -971,4 +971,4 @@ from core import data_download
 
 data_download.install_download_route_or_note()
 
-aidetection_hooks.install_routes()  # POST /pagewatch_beacon (aidetection/pagewatch.py); never raises
+aidetection_hooks.install_routes()  # POST /pagewatch_beacon + /pagetrace_beacon (aidetection/); never raises

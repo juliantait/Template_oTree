@@ -53,6 +53,20 @@ THE SERVER DECIDES; THE BROWSER ONLY REPORTS
     request lands on outro.Ended (common.removed_from_study, outro.dq_cause).
 No JavaScript: nothing is detected and nothing happens.
 
+PRE-AGREEMENT WATCH (iteration 2, 2026-12-07; Experts PRE_AGREEMENT_PAGES,
+Julian 2026-12-03: "it should not be active before they actually agree to it,
+but it should monitor right from the beginning"). With
+`ai_agent_marker_pre_agreement` on (and the mode not 'off'), the watcher also
+runs on EVERY `before` page (startpage, welcome, ConfirmProlificID,
+TabMonitorAgree, DotBiGate), RECORD-ONLY whatever the mode: logged with mode
+'pre_agreement', counted False, no overlay, never removes, whatever happens
+there. DotBiGate comes after the agreement but is not a monitored page, so it
+stays on the record-only side too. Transport: the same live socket as the
+monitored pages; the `before` pages carry one only while a `before`-page
+recorder is on (hooks.page_context), so off they are exactly as before. The
+screen-out page (welcome under before/screened_out.html) is an ending: no
+watcher there.
+
 STORED (participant fields, vars blob: no DB reset; never initialised, so a
 study with the module off leaves them blank)
   agent_marker_count, agent_marker_log (capped), agent_marker_disqualified.
@@ -112,11 +126,19 @@ def _read(participant):
 
 
 def mode_of(config):
+    """The mode that APPLIES. In the lab 'warn' / 'exclude' read as 'record'
+    (labrecord.py, Julian 2026-12-07: the lab records only), so every path
+    below (js_vars, live, max_warnings) sees 'record' there."""
     try:
         m = str(_cfg(config, 'ai_agent_marker') or 'off').strip().lower()
     except Exception:
         m = 'off'
-    return m if m in MODES else 'off'
+    m = m if m in MODES else 'off'
+    try:
+        from aidetection import labrecord
+        return labrecord.marker_mode(m, config)
+    except Exception:
+        return 'record' if m != 'off' else 'off'
 
 
 def max_warnings(config):
@@ -127,6 +149,46 @@ def max_warnings(config):
         return max(1, int(_cfg(config, 'ai_agent_marker_max_warnings')))
     except Exception:
         return 2
+
+
+PRE_MODE = 'pre_agreement'
+
+
+def pre_agreement_on(config):
+    """The pre-agreement watch runs (mode not 'off' and the key on)."""
+    try:
+        return mode_of(config) != 'off' and bool(_cfg(config, 'ai_agent_marker_pre_agreement'))
+    except Exception:
+        return False
+
+
+def _is_before(participant):
+    """The participant is on a `before` page (the server's own record)."""
+    try:
+        return str(participant._current_app_name or '') == 'before'
+    except Exception:
+        return False
+
+
+def js_vars_before(player):
+    """{'AGENT_MARKER': {... mode 'record'}} for a `before` page while the
+    pre-agreement watch is on, else {}. Never raises."""
+    try:
+        config = player.session.config
+        if not pre_agreement_on(config):
+            return {}
+        part = player.participant
+        from core import common
+        if common.is_screened_out(part) or not _in_study(part):
+            return {}
+        idx = livechannel.current_index(player)
+        return {'AGENT_MARKER': dict(
+            mode='record', max=max_warnings(config),
+            count=int(_read(part).get(COUNT_FIELD) or 0), open=False, page_index=idx,
+            title=TITLE, text=TEXT, text_last=TEXT_LAST, reload_label=RELOAD_LABEL,
+        )}
+    except Exception:
+        return {}
 
 
 def is_disqualified(participant):
@@ -275,7 +337,11 @@ def live(player, data):
         return None
     # the page is the server's own record of where they are, never the browser's
     page_name = str(part._current_page_name or '')
-    if not page_on(config, page_name):
+    before = _is_before(part)          # the pre-agreement watch: record-only
+    if before:
+        if not pre_agreement_on(config):
+            return None
+    elif not page_on(config, page_name):
         return None
 
     log = list(part.vars.get(LOG_FIELD) or [])
@@ -291,8 +357,10 @@ def live(player, data):
     ejects = _page_ejects(part)
     stuck_here = is_stuck(part, idx)
     eff = mode if (ejects and not stuck_here) else 'record'
+    if before:
+        eff = PRE_MODE
     counted = False
-    if phase == 'shown':
+    if phase == 'shown' and not before:
         open_idx = _open_index(log)
         counted = not (open_idx is not None and open_idx == idx) and not stuck_here
     try:

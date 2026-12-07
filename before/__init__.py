@@ -55,6 +55,7 @@ from core import identity
 from core import payoff_guard
 from settings import INSTITUTION_NAME, STATIC_VERSION
 from . import treatment_assignment
+from aidetection import hooks as aidetection_hooks  # AI detection (aidetection/README.md)
 
 # Make oTree's entry lookup unable to raise MultipleResultsFound on a duplicate
 # label (core/identity.py, defence 2). settings.py installs it too, as early as it
@@ -203,6 +204,9 @@ class Player(BasePlayer):
     # --- BEHAVIOUR CAPTURE carrier (bucket B, B3): the raw telemetry blob for
     #     the welcome page, copied verbatim to participant.telemetry_welcome. ---
     telemetry_welcome = models.LongStringField(blank=True)
+    # AI TICK (aidetection/aitick.py): the AI line as a required checkbox on the
+    # agreement page, only with ai_notice_tick on; blank otherwise.
+    ai_agree = aidetection_hooks.ai_agree_field()
     # Spare columns (future-proofing) — never rename in place; see docs/CODEBOOK.md.
     spare_str_1 = models.LongStringField(blank=True)
     spare_str_2 = models.LongStringField(blank=True)
@@ -492,6 +496,17 @@ def _claim_participant_label(player, raw_id):
 
 class startpage(Page):
     # Lab hold screen: only meaningful when an experimenter starts the session.
+    # AI DETECTION (aidetection/hooks.py): a live socket only while a
+    # `before`-page recorder is on, the context and POST hooks of every page.
+    live_method = staticmethod(aidetection_hooks.before_live)
+
+    def get_context_data(self, **context):
+        return aidetection_hooks.page_context(self, super().get_context_data(**context))
+
+    def post(self):
+        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
+        return super().post()
+
     @staticmethod
     def is_displayed(player):
         # common.is_lab, like every other reader of the study type (B2, Julian
@@ -527,6 +542,10 @@ class welcome(Page):
     """
     template_name = 'before/welcome+consent.html'
     form_model = 'player'
+    live_method = staticmethod(aidetection_hooks.before_live)   # AI detection: socket only while on
+
+    def get_context_data(self, **context):
+        return aidetection_hooks.page_context(self, super().get_context_data(**context))
 
     def get(self):
         """Run the entry device gate before this page renders.
@@ -567,6 +586,7 @@ class welcome(Page):
         page's own GET; this reads the RECORD, exactly like everything else
         downstream.
         """
+        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
         try:
             if common.is_screened_out(self.participant):
                 return self.get()
@@ -614,7 +634,7 @@ class welcome(Page):
         # just do not screen out. The concealing CSS is what hides it from a
         # human; get_form_fields is what stops oTree auto-rendering it as a
         # visible labelled box.
-        if common.bot_detection_active(player):
+        if aidetection_hooks.welcome_decoy_active(player):   # = bot_detection_active unless welcome_decoy is set
             fields.append('honeypot_welcome')
         # B3 BEHAVIOUR CAPTURE carrier — present wherever the capture module is on
         # (both profiles resolve it on, so everywhere including the lab).
@@ -696,7 +716,7 @@ class welcome(Page):
             max_quiz_attempts=common.max_quiz_attempts(cfg),
             # A1 WELCOME DECOY: render the CSS-concealed decoy control only when
             # the active bot-detection module is on (Prolific). Never in the lab.
-            show_welcome_decoy=common.bot_detection_active(player),
+            show_welcome_decoy=aidetection_hooks.welcome_decoy_active(player),
             # B3 BEHAVIOUR CAPTURE: render the hidden telemetry carrier + script.
             telemetry_behaviour_capture=_flag(player, 'telemetry_behaviour_capture'),
         )
@@ -743,10 +763,10 @@ class welcome(Page):
         # not ejecting) when the module is active-but-disarmed — a bot-tester's
         # verdict is exactly what we want to keep. Only when the module is active
         # for this session (Prolific); in the lab the field is not even present.
-        if common.bot_detection_active(player):
+        if aidetection_hooks.welcome_decoy_active(player):   # = bot_detection_active unless welcome_decoy is set
             if player.field_maybe_none('honeypot_welcome'):
                 player.participant.honeypot_welcome_failed = 1
-                if common.bot_detection_armed(player):
+                if aidetection_hooks.welcome_decoy_armed(player):   # = bot_detection_armed unless welcome_decoy_armed is set
                     common.set_bot_return(player.participant, common.BOT_CAUSE_WELCOME)
             common.refresh_bot_flag(player.participant)
 
@@ -799,7 +819,16 @@ class ConfirmProlificID(devicelock.DeviceLockedPage):  # after consent: under th
     """
     template_name = 'before/confirm_prolific_id.html'
     form_model = 'player'
-    form_fields = ['participant_id_external']
+    live_method = staticmethod(aidetection_hooks.before_live)   # AI detection: socket only while on
+
+    @staticmethod
+    def get_form_fields(player):
+        # + the AI tick when it falls back to this page (aidetection/aitick.py)
+        return ['participant_id_external', *aidetection_hooks.tick_form_fields(player, 'ConfirmProlificID')]
+
+    @staticmethod
+    def error_message(player, values):
+        return aidetection_hooks.tick_error(player, values, 'ConfirmProlificID')
 
     @staticmethod
     def _url_id(player):
@@ -882,17 +911,33 @@ class TabMonitorAgree(devicelock.DeviceLockedPage):  # after consent: under the 
     be True. It is removed rather than carried over, so nothing looks
     load-bearing that is not.
 
-    The `tab_monitor` gate IS kept, and is what makes this page invisible in the
-    lab: the lab profile ships the monitor off, so a lab participant never sees
-    it. A lab session that deliberately turns the monitor on gets the agreement
-    page too, which is correct — the two belong together.
+    The `tab_monitor` gate IS kept. THE LAB NEVER SEES THIS PAGE (Julian,
+    2026-12-07, superseding "the two belong together"): the lab profile now
+    runs the monitor RECORD-ONLY and invisibly (aidetection/labrecord.py), so
+    there is nothing to agree to; the monitor arms itself there without this
+    page (aidetection/tabrecord.js_vars). Only Prolific sessions show it.
     """
     template_name = 'before/tab_monitor_agree.html'
+    # AI DETECTION: the AI tick (aidetection/aitick.py; no field unless
+    # ai_notice_tick is on, so the page keeps no form by default) and the
+    # `before` pages' live socket (only while on).
+    form_model = 'player'
+    live_method = staticmethod(aidetection_hooks.before_live)
+
+    @staticmethod
+    def get_form_fields(player):
+        return aidetection_hooks.tick_form_fields(player, 'TabMonitorAgree')
+
+    @staticmethod
+    def error_message(player, values):
+        return aidetection_hooks.tick_error(player, values, 'TabMonitorAgree')
 
     @staticmethod
     def is_displayed(player):
         # No monitor, no agreement to take: the page exists only to arm it.
         if not _flag(player, 'tab_monitor'):
+            return False
+        if aidetection_hooks.tab_agreement_skipped(player):   # lab: record-only, no agreement (aidetection/labrecord.py)
             return False
         # And never for somebody on their way to an ending — a participant who
         # declined consent, or whom the device gate screened out, must not be
@@ -955,6 +1000,7 @@ class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device
     """
     template_name = 'before/dot_bi.html'
     form_model = 'player'
+    live_method = staticmethod(aidetection_hooks.before_live)   # AI detection: socket only while on
 
     @staticmethod
     def is_displayed(player):
@@ -975,7 +1021,7 @@ class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device
         """This participant's variant id — deterministic from the participant
         code, so a reload (and the server-side grade) uses the SAME one, and it
         rotates across participants. Stateless: no need to store it."""
-        return dot_bi.choose_variant(player.participant.code)
+        return aidetection_hooks.dotbi_variant(player)   # = dot_bi.choose_variant unless dotbi_retry (2nd try: a fresh variant)
 
     @staticmethod
     def vars_for_template(player):
@@ -985,7 +1031,8 @@ class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device
         # {% static %}; the bare opaque id makes the POST self-describing (the
         # server still recomputes and never trusts a client-sent variant).
         return dict(dotbi_img=dot_bi.variant_static_path(variant),
-                    dotbi_variant_id=variant)
+                    dotbi_variant_id=variant,
+                    **aidetection_hooks.dotbi_template_vars(player))   # dotbi_retry: "your last try" line
 
     @staticmethod
     def error_message(player, values):
@@ -999,6 +1046,7 @@ class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device
         answered = str(values.get('bot_dotbi_answer') or '').strip()
         if js_ran and not answered:
             return "Please type the number shown in the moving image to continue."
+        return aidetection_hooks.dotbi_retry_message(player, values)   # None unless dotbi_retry and a wrong 1st try
 
     @staticmethod
     def before_next_page(player, timeout_happened):
@@ -1037,7 +1085,7 @@ class DotBiGate(devicelock.DeviceLockedPage):  # after consent: under the device
         # JS ran: grade server-side. The answer is compared against dot_bi's
         # server-only key; it never reaches the client, so this is the one place
         # the verdict is decided.
-        passed = dot_bi.check(participant.code, answer)
+        passed = aidetection_hooks.dotbi_passed(player, answer)   # = dot_bi.check unless dotbi_retry (any logged try right)
         participant.bot_dotbi_passed = passed
         if not passed and common.bot_detection_armed(player):
             # DEFINITE gentle ejection — a hard stop to NeutralReturn, cause

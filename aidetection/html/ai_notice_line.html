@@ -2,10 +2,18 @@
    the tab-monitor agreement's list (before/tab_monitor_agree.html), which the
    participant confirms with "I agree" like the others (the template's
    agreement shape has no tick boxes). Only with ai_notice on; in 'allow' mode
-   (a researcher-run AI test) the line says so instead. #}
+   (a researcher-run AI test) the line says so instead.
+   AI TICK (iteration 2, aidetection/aitick.py): with ai_notice_tick on, the
+   line is instead a REQUIRED checkbox (before.Player.ai_agree), and only on
+   the page that carries it (ai_notice_tick_here, set by hooks.page_context);
+   the plain statement is then not rendered anywhere. EDIT THE WORDING HERE
+   (the same sentence is the field's label in aitick.player_field). #}
 {% if is_defined('session.config.ai_notice') and session.config.ai_notice %}
 {% if is_defined('session.config.ai_notice_mode') and session.config.ai_notice_mode == 'allow' %}
 <li id="ai_notice_visible">This is a researcher-run test session: AI assistants and browser agents may complete it.</li>
+{% elif is_defined('ai_notice_tick_here') and ai_notice_tick_here %}
+<li id="ai_notice_visible" class="ai-tick"><div class="form-check"><input type="checkbox" class="form-check-input" name="ai_agree" id="id_ai_agree" value="True"><label class="form-check-label" for="id_ai_agree">I will not use AI assistance (such as an AI chat assistant or browser agent) for this study.</label></div></li>
+{% elif is_defined('session.config.ai_notice_tick') and session.config.ai_notice_tick %}
 {% else %}
 <li id="ai_notice_visible">I will not use AI assistance (such as an AI chat assistant or browser agent) for this study.</li>
 {% endif %}

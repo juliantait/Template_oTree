@@ -241,7 +241,12 @@ ENDING_GROUPS = (
 # quiz_verify=False) do NOT belong here — they live on the DEBUG axis.
 RECRUITMENT_PROFILES = {
     # Physical lab (CREED): experimenter-run, paid by bank transfer. No Prolific
-    # plumbing, no tab monitor.
+    # plumbing. EVERY MONITOR RECORDS ONLY AND IS INVISIBLE (Julian,
+    # 2026-12-07: "in the lab everything is record only"): the tab monitor
+    # and the AI-detection recorders run so we learn how often humans trip
+    # them, but the participant sees exactly what they saw before (no
+    # agreement page, no overlay, no warning, no tick). Enforced in code too
+    # (aidetection/labrecord.py), not only here.
     'lab': dict(
         prolific_capture_participant_id=False,
         prolific_completion_redirects=False,
@@ -253,11 +258,17 @@ RECRUITMENT_PROFILES = {
         # through to the baseline's ON, because explicit consent is the
         # default, not a Prolific feature.
         explicit_consent=False,
-        tab_monitor=False,
+        # ON, RECORD-ONLY (2026-12-07; was False): no agreement page, no
+        # overlay or warning, nobody removed; focus losses land in
+        # tab_observed_count / _log (aidetection/tabrecord.py via
+        # labrecord.py). NOT the tab_record_only tester switch: the lab never
+        # needs its ALLOW_* waiver. prelaunch_check fails a lab config only if
+        # the monitor could ENFORCE there.
+        tab_monitor=True,
         quiz_comprehension_dq=False,
         telemetry_passive_capture=False,
         telemetry_device_capture=False,
-        telemetry_focus_trace=False,       # measurement only; off in the lab, like the sibling telemetry flags
+        telemetry_focus_trace=True,        # measurement only (2026-12-07: on in the lab, was off)
         # BUCKET-B behaviour capture (welcome + quiz telemetry, §D of the bot
         # spec) is MEASUREMENT and fits the lab — unlike the active bot ejectors,
         # which the lab profile deliberately never turns on. So it is ON here as
@@ -269,11 +280,18 @@ RECRUITMENT_PROFILES = {
         # ABSENT here, so it falls through to the OFF baseline. Bucket A is
         # Prolific-only and completely inert & invisible in the lab: an
         # experimenter is in the room, and ejecting a seated, paid participant is
-        # the exact incoherence that already makes tab_monitor/quiz DQ
-        # unsupported in the lab (scripts/prelaunch_check.py forbids them there).
+        # the exact incoherence that already makes quiz DQ and an ENFORCING
+        # tab monitor unsupported in the lab (scripts/prelaunch_check.py forbids
+        # them there; the tab monitor runs record-only, see tab_monitor above).
         collect_outro_bank_details=True,   # lab pays by bank transfer
         collect_outro_demographics=True,   # lab asks demographics itself (no platform export)
         quiz_reread=True,            # one supervised re-read pass instead of DQ
+        # AI DETECTION, RECORD-ONLY AND INVISIBLE (aidetection/config.py
+        # LAB_RECORD, 2026-12-07): marker watch 'record' (also before the
+        # agreement point), page watch, page trace, the hidden AI note and
+        # the hidden attestation; the tick, the self-report and the DOT-BI
+        # retry stay OFF.
+        **aidetection_config.LAB_RECORD,
     ),
     # Online via Prolific: self-serve entry, paid through the platform. Turns on
     # participant-ID capture, completion-code redirects and the integrity
@@ -576,7 +594,13 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # See aidetection/README.md.
 # 39 -> 40 on 2026-12-07: results.css, the receipt's 1px row dividers removed
 # (the 2px line above Total stays). See .claude/decisions/styling_and_ui.md.
-STATIC_VERSION = '40'
+# 40 -> 41 on 2026-12-07: AI detection iteration 2 (new _static/aidetection/
+# pagetrace.js; pagewatch.js writes its final snapshot into the POST again;
+# agentwatch.js header). See aidetection/README.md.
+# 41 -> 42 on 2026-12-07: tab_monitor.js arms itself without the agreement
+# when the server sends js_vars.TAB_MONITOR_ARMED (the lab: record-only,
+# invisible, aidetection/labrecord.py). See aidetection/README.md.
+STATIC_VERSION = '42'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -925,8 +949,14 @@ SESSION_CONFIG_DEFAULTS = dict(
     # when the module is on). The other integrity module, `quiz_comprehension_dq`,
     # is declared with the comprehension threshold it acts on, in the QUIZ block.
     #
-    # BOTH MODULES ARE NOT SUPPORTED IN A LAB SESSION (Julian, 2026-08-12), and
-    # scripts/prelaunch_check.py FAILS on a lab config that turns either on.
+    # NEITHER MAY ENFORCE IN A LAB SESSION (Julian, 2026-08-12; tab monitor
+    # refined 2026-12-07). scripts/prelaunch_check.py FAILS on a lab config
+    # with quiz_comprehension_dq on, and on one whose tab monitor could
+    # ENFORCE. The tab monitor itself is ON in the lab profile since
+    # 2026-12-07, RECORD-ONLY and invisible (no agreement page, no overlay,
+    # nobody removed; aidetection/labrecord.py enforces it in code): the lab
+    # is where we learn how often humans trip it. What follows is why it may
+    # never enforce there.
     # The reason is conceptual, not technical: in the lab, a participant who
     # does not consent or does not pass the comprehension check simply cannot do
     # the study — and that essentially never happens, because people know what
@@ -1253,7 +1283,7 @@ PARTICIPANT_FIELDS = [
     'bot_dotbi_passed',          # DOT-BI gate: None not shown/reached, True passed, False wrong answer (A2)
     'bot_dotbi_answer',          # DOT-BI: the number the participant submitted ('' default)
     'bot_dotbi_ms',              # DOT-BI: client ms to answer (None until answered)
-    'bot_dotbi_attempts',        # DOT-BI: graded attempts (0 default; no retry loop, so 0 or 1)
+    'bot_dotbi_attempts',        # DOT-BI: graded attempts (0 default; 0 or 1, up to 2 with aidetection's dotbi_retry)
     'bot_detection_cause',       # which ejector fired: 'honeypot_welcome' | 'dot_bi' | '' (splits the -5 population)
     'bot_flag',                  # READER-FACING derived verdict: '' | 'flag' | 'screened' (derive_bot_flag)
     'telemetry_welcome',         # raw behaviour-capture JSON blob from the welcome page (B3; '' if not measured)
@@ -1543,6 +1573,23 @@ TESTER_SWITCHES = (
                 '{configs} — acknowledged via ALLOW_AI_NOTICE_ALLOW=1. AI '
                 'assistants are told they may complete the study (deliberate: '
                 'this is an AI-test launch).'),
+    ),
+    dict(
+        # AI DETECTION (aidetection/tabrecord.py, iteration 2): True turns
+        # every enforcing tab-monitor page record-only (no overlay, nobody
+        # removed), for runs of our own AI agents. A real launch with it on
+        # silently ships the tab monitor's removal OFF.
+        key='tab_record_only',
+        launch_value=False,
+        waiver_env='ALLOW_TAB_RECORD_ONLY',
+        must_be=('False — tab_record_only turns the tab monitor record-only '
+                 '(no warning, nobody removed), which is for runs of our own AI '
+                 'agents. Turn it off, or, for a deliberate AI-test launch, set '
+                 'ALLOW_TAB_RECORD_ONLY=1 in the launch environment'),
+        waiver=('[prelaunch] WAIVER: tab monitor RECORD-ONLY for config(s) '
+                '{configs} — acknowledged via ALLOW_TAB_RECORD_ONLY=1. Leaving '
+                'the tab will not warn or remove anyone (deliberate: this is an '
+                'AI-test launch).'),
     ),
 )
 

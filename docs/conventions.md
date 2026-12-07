@@ -233,9 +233,11 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
   and the data collected — disqualifying a completer would cost a real
   participant for no benefit. Thresholds are config values; the client JS
   reads them via `js_vars` and shows no warnings in the record-only phase.
+  **In the lab the whole monitor is record-only** (2026-12-07,
+  `aidetection/labrecord.py`): no arming page, no warnings, nobody removed.
 - **quiz_comprehension_dq** — disqualify after `quiz_comprehension_max_failures` wrong quiz
   attempts, routing to the ending (`intro`). The online (Prolific) rule. **Not
-  supported in the lab** (with `tab_monitor`; the pre-launch check fails on it).
+  supported in the lab** (nor an enforcing `tab_monitor`; the pre-launch check fails on it).
 - **quiz_reread** — the lab rule for the same threshold: offer ONE re-read pass
   through the instructions (intro round 2, consumed on entry, not on offer);
   once spent, further failures show a dismissible "raise your hand" notice and
@@ -273,7 +275,8 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
   its own axis: on for pilots/friend tests, off for the real run, independent
   of study type and DEBUG.
 - **AI detection** (`aidetection/`, its own folder and README; one settings
-  block `aidetection/config.py`, every key OFF): `ai_agent_marker` (off / record
+  block `aidetection/config.py`, every key OFF but `ai_attest_buttons`, 'hidden'
+  by default and invisible to a sighted participant): `ai_agent_marker` (off / record
   / warn / exclude: an AI assistant's DOM marker on a monitored page is logged,
   warned with the blocking overlay, and at the threshold removes, exit `-9`;
   the outro only records), `ai_notice` (a hidden note to AI assistants on every

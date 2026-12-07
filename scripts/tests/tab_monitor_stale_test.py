@@ -123,8 +123,11 @@ def focus(eid, index=None, with_index=True):
 
 def main_test():
     client = ot.client()
+    # recruitment 'prolific': this suite tests the ENFORCING counter, and a lab
+    # session never enforces since 2026-12-07 (aidetection/labrecord.py: the
+    # lab tab monitor records only, in tab_observed_*).
     sess = ot.create_session('test', num_participants=3, modified_session_config_fields={
-        'tab_monitor': True, 'tab_monitor_max_violations': 3})
+        'tab_monitor': True, 'tab_monitor_max_violations': 3, 'recruitment': 'prolific'})
     codes = ot.participant_codes(sess)
 
     section('A. the page carries its own index')

@@ -1,0 +1,11 @@
+{# AI TICK on a page without a statement list (before/confirm_prolific_id.html:
+   the fallback page when no agreement page is shown). Renders only on the
+   page that carries the tick (aidetection/aitick.py); the wording is the one
+   in ai_notice_line.html. #}
+{% if is_defined('ai_notice_tick_here') and ai_notice_tick_here %}
+<div class="panel panel--hug">
+    <ul class="statement-list">
+        {% include 'aidetection/html/ai_notice_line.html' %}
+    </ul>
+</div>
+{% endif %}
