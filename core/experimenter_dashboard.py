@@ -801,6 +801,30 @@ def _session_context(session) -> dict:
                                          'tab_monitor_max_violations'))
     except Exception:
         tab_monitor_max = None
+    # THE TAB TRIGGER'S LEVEL, from the trigger engine (aidetection/triggers.py,
+    # 2026-12-07), not the raw `tab_monitor` flag: `trigger_tab` can arm it at
+    # 'warn' with the old flag off, and the lab cap holds it at 'record'. The
+    # climbing count exists only at 'warn' / 'remove' (record-only losses go
+    # to tab_observed_*), and the limit is shown only at 'remove' — at 'warn'
+    # nobody is ever removed, so "2 of 2" would announce a removal that
+    # cannot happen.
+    try:
+        from aidetection import triggers as _trig
+        _levels = _trig.levels(session.config)
+        tab_level = _levels.get('tab', 'off')
+        marker_level = _levels.get('ai_marker', 'off')
+        marker_max = _trig.marker_max(session.config)
+    except Exception:
+        tab_level, marker_level, marker_max = 'off', 'off', None
+    # THE ONLINE OBSERVATIONS (the AI-panel marker, the side panel) are shown
+    # for an ONLINE session only — never in the lab (Julian's to-do: "not in
+    # lab"; .claude/decisions/dashboard.md, 2026-12-07). The lab records them
+    # just the same; the operator is in the room and the lab rule keeps every
+    # monitor invisible.
+    try:
+        online_obs = not common.is_lab(session.config)
+    except Exception:
+        online_obs = False
     _codes = _exit_codes()
     _meta = _exit_code_meta()
     return dict(
@@ -828,8 +852,11 @@ def _session_context(session) -> dict:
         non_sepa=_non_sepa_ids(session),
         completion_redirects=bool(
             session.config.get('prolific_completion_redirects')),
-        tab_monitor_on=bool(session.config.get('tab_monitor')),
-        tab_monitor_max=tab_monitor_max,
+        tab_monitor_on=tab_level in ('warn', 'remove'),
+        tab_monitor_max=tab_monitor_max if tab_level == 'remove' else None,
+        online_obs=online_obs,
+        marker_level=marker_level,
+        marker_max=marker_max,
         return_grace=max(0, int(_setting('DASHBOARD_RETURN_GRACE_SECONDS',
                                          90))),
     )
@@ -1566,6 +1593,92 @@ def _non_sepa_ids(session) -> set:
     return out
 
 
+def _count_or_none(value):
+    """A stored count as an int >= 1, else None (no pill). Blank, zero,
+    garbage and a negative all read as nothing to show."""
+    try:
+        n = int(value or 0)
+    except Exception:
+        return None
+    return n if n >= 1 else None
+
+
+def _online_observations(v, pp, ctx, terminal, finished) -> dict:
+    """THE SCREEN RECORDER'S LIVE ONLINE OBSERVATIONS for one row, next to the
+    tab count (.claude/decisions/dashboard.md, 2026-12-07). Keys:
+
+      ai_marker_count     agent_marker_count (aidetection/agentmarker.py):
+                          distinct COUNTED showings of an AI-panel marker, the
+                          number the marker rule itself counts and removes on.
+                          Pre-agreement sightings are logged but never
+                          counted, so they are not here either: one
+                          definition of "a showing", the rule's.
+      ai_marker_max       the removal limit, ONLY while the row can still be
+                          removed by it: level 'remove' (the 'exclude' alias
+                          = max 1) on an active row. At 'warn' (never
+                          removes) and 'record', and once finished or ended,
+                          a bare count: "1 of 2" must mean "one more and they
+                          are out", like the tab count's "of".
+      ai_marker_level     the session's marker level after the lab cap
+                          ('record' | 'warn' | 'remove'), for the tooltip.
+      ai_marker_showing   a counted showing is OPEN on the page the
+                          participant is on now (agentmarker._open_index, the
+                          rule's own reading of "still showing"); active rows
+                          only, so a showing left open by a closed tab cannot
+                          shout forever.
+      side_panel_count    screen_side_panel_count (screenrec.reader_columns):
+                          departures past the threshold with the tab VISIBLE.
+                          The side-panel trigger is record-only, always.
+      side_panel_suspect  screen_side_panel == 'suspect' (a viewport shrink
+                          with a visible-tab focus loss or a right-edge exit
+                          on one page load). A reading, never a verdict.
+
+    THE STORED FIELDS ONLY, read from the raw vars blob `v` (the dirty-flag
+    rule at the top of _participant_row; agentmarker._read / screenrec._read
+    exist for the same reason). Both are refreshed by the recorder on every
+    batch it ingests, so the 2-second poll shows them live.
+
+    ONLINE ONLY: a lab session ships nothing here (ctx['online_obs']), whatever
+    is stored. CONDITIONS, NOT OUTCOMES: they stay on a finished row and on a
+    row that ended for another reason; only the marker's own removal (exit -9,
+    or the flag) drops the marker count, because the terminal 🤖 pill says it.
+    Never raises: a failure is no pill."""
+    out = dict(ai_marker_count=None, ai_marker_max=None, ai_marker_level=None,
+               ai_marker_showing=False, side_panel_count=None,
+               side_panel_suspect=False)
+    try:
+        if not ctx.get('online_obs'):
+            return out
+        active = terminal is None and not finished
+        level = ctx.get('marker_level') or 'off'
+        marker_dq = (terminal == 'agent_marker'
+                     or bool(v.get('agent_marker_disqualified')))
+        count = _count_or_none(v.get('agent_marker_count'))
+        if count is not None and level != 'off' and not marker_dq:
+            out['ai_marker_count'] = count
+            out['ai_marker_level'] = level
+            if active and level == 'remove':
+                out['ai_marker_max'] = ctx.get('marker_max')
+        if active and level != 'off' and not marker_dq:
+            try:
+                from aidetection import agentmarker
+                open_idx = agentmarker._open_index(
+                    v.get(agentmarker.LOG_FIELD) or [])
+                if open_idx is not None and open_idx == int(pp._index_in_pages):
+                    out['ai_marker_showing'] = True
+                    out['ai_marker_level'] = level
+            except Exception:
+                pass
+        out['side_panel_count'] = _count_or_none(v.get('screen_side_panel_count'))
+        out['side_panel_suspect'] = (v.get('screen_side_panel') == 'suspect')
+    except Exception:
+        logger.exception('[dashboard] online observations failed')
+        return dict(ai_marker_count=None, ai_marker_max=None,
+                    ai_marker_level=None, ai_marker_showing=False,
+                    side_panel_count=None, side_panel_suspect=False)
+    return out
+
+
 def _participant_row(pp, ctx, now) -> dict:
     """ONE ROW of the dashboard, as a plain dict. THE extension point:
     everything returned here reaches the /data JSON verbatim.
@@ -1759,6 +1872,8 @@ def _participant_row(pp, ctx, now) -> dict:
         if c >= 1:
             monitor_count = c
 
+    obs = _online_observations(v, pp, ctx, terminal, finished)
+
     # --- entry-only: de-emphasised, and hideable by the header toggle --------
     # NOT-ARRIVED ONLY (changed 2026-08-12 on review, from "anyone whose step
     # is entry"): a participant sitting on the consent page is a PRESENT
@@ -1842,6 +1957,10 @@ def _participant_row(pp, ctx, now) -> dict:
         # (config value, never a number in the markup).
         monitor_count=monitor_count,
         monitor_max=ctx['tab_monitor_max'],
+        # THE ONLINE OBSERVATIONS from the screen recorder, next to the tab
+        # count (see _online_observations): AI-panel marker showings and
+        # side-panel departures. None / False = no pill.
+        **obs,
         entry_only=entry_only,
         # WHO THIS PARTICIPANT IS WAITING ON, as display names — [] for
         # everybody on this template, which ships no wait pages (see
@@ -3360,6 +3479,14 @@ tr.unmapped-row td.c-label { box-shadow: inset 4px 0 0 var(--dash-unmapped); }
 /* WAITING FOR: outlined ACCENT BLUE — informational, not wrong. See stateHTML. */
 .spill-waiting { background: var(--card-bg); border-color: var(--accent);
   color: var(--accent); }
+/* ONLINE OBSERVATIONS (the AI-panel marker 🤖, the side panel ◧; online
+   sessions only, 2026-12-07): the SAME outlined accent blue as waiting-for,
+   for the same meaning — informational, nobody is in trouble for it yet. An
+   AI count that can still remove the participant takes .spill-monitor (the
+   tab count's outlined red) instead; see stateHTML. No new colour: the
+   COLOUR RULE above. */
+.spill-observe { background: var(--card-bg); border-color: var(--accent);
+  color: var(--accent); }
 
 /* The two colours base.css has no token for: an operator-screen amber and the
    unrecognised-app violet. Declared as tokens rather than inlined so the row
@@ -3761,6 +3888,51 @@ function stateHTML(row) {
                'BEFORE that happens.">👀 ' + row.monitor_count +
                (row.monitor_max != null ? ' of ' + row.monitor_max : '') +
                '</span>');
+  /* THE ONLINE OBSERVATIONS, next to the tab count (2026-12-07): what the
+     screen recorder saw, from the stored fields (_online_observations). The
+     server ships them for an ONLINE session only — a lab row never has them.
+     Two styles, one rule: OUTLINED RED (the tab count's own style) only while
+     a count can still REMOVE this participant, i.e. the server shipped a
+     limit (ai_marker_max: level 'remove', active row) or the AI panel is
+     showing right now on an enforcing page; otherwise OUTLINED ACCENT BLUE —
+     informational, nobody is removed for it (record-only, 'warn', the
+     side panel always, a finished row). Conditions, so they stay on a
+     finished row. 🤖 is the marker removal's own emoji, as 👀 is the tab
+     DQ's. */
+  if (row.ai_marker_count != null || row.ai_marker_showing) {
+    var aiArmed = row.ai_marker_max != null ||
+                  (row.ai_marker_showing && row.ai_marker_level === 'remove');
+    var aiTitle = 'AI-assistant panel seen on the page (agent_marker_count: ' +
+                  'distinct showings) — ' +
+                  (row.ai_marker_level === 'remove'
+                     ? 'removed on reaching the limit ' +
+                       '(ai_agent_marker_max_warnings)'
+                     : row.ai_marker_level === 'warn'
+                       ? 'the participant is warned each time, never removed'
+                       : 'recorded only, the participant sees nothing') +
+                  (row.ai_marker_showing ? '. Showing NOW on their page.' : '');
+    pills.push('<span class="spill spill-ai ' +
+               (aiArmed ? 'spill-monitor' : 'spill-observe') +
+               '" title="' + esc(aiTitle) + '">🤖 ' +
+               (row.ai_marker_count != null ? esc(row.ai_marker_count) : '') +
+               (row.ai_marker_max != null && row.ai_marker_count != null
+                  ? ' of ' + esc(row.ai_marker_max) : '') +
+               (row.ai_marker_showing ? ' now' : '') + '</span>');
+  }
+  if (row.side_panel_count != null || row.side_panel_suspect)
+    pills.push('<span class="spill spill-panel spill-observe" title="' +
+               'Recorded only (the participant sees nothing). ' +
+               (row.side_panel_count != null
+                  ? 'Focus left the page with the tab still visible ' +
+                    '(a browser side panel, a second screen, an OS dialog): ' +
+                    esc(row.side_panel_count) + '×. ' : '') +
+               (row.side_panel_suspect
+                  ? 'Suspect: the page narrowed while focus or the pointer ' +
+                    'left it on the right, as when a side panel opens.' : '') +
+               '">◧ panel' +
+               (row.side_panel_count != null
+                  ? ' ' + esc(row.side_panel_count) : '') +
+               (row.side_panel_suspect ? ' · suspect' : '') + '</span>');
   /* FINISHED BUT NO RETURN CLICK (redirect sessions only — the server sends
      awaiting_return only when prolific_completion_redirects is on, because
      with no button there is nothing to have clicked; see _participant_row's

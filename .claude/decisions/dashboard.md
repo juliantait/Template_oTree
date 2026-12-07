@@ -6,6 +6,70 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## State column: the screen recorder's online observations next to the tab count; never in the lab — 2026-12-07
+
+To-do "Dashboard State column: add live online observations (AI marker, side
+panel) next to tab count; not in lab", after AI detection iteration 3 (the
+screen recorder, `.claude/decisions/screening_and_integrity.md`, 2026-12-07).
+Two CONDITION pills join the tab count (`_online_observations` +
+`stateHTML` in `core/experimenter_dashboard.py`):
+
+- **🤖 AI-panel marker** = `agent_marker_count`, the marker rule's own count of
+  distinct counted showings (not a re-count of `agent_marker_log`: one
+  definition of "a showing"; pre-agreement sightings are logged, never counted,
+  and so not shown). `… now` while a counted showing is open on the page the
+  participant is on (`agentmarker._open_index`, the rule's own reading),
+  active rows only. 🤖 is the marker removal's own emoji, as 👀 is the tab DQ's.
+- **◧ panel** = `screen_side_panel_count` (visible-tab departures past the
+  threshold), `· suspect` when `screen_side_panel == 'suspect'`; shown when
+  either is set. The side-panel trigger is record-only by decision, so this pill
+  is always informational.
+- **Colour, by the COLOUR RULE / channel split:** outlined RED (the tab count's
+  own `.spill-monitor`) only while the count can still REMOVE the participant:
+  marker level `remove` (incl. the `exclude` alias, max 1) on an active row,
+  shown as "1 of 2". Otherwise outlined ACCENT BLUE (`.spill-observe`, the
+  waiting-for pill's "informational, not wrong"): `record`, `warn` (warns every
+  time, never removes, so "of N" would announce a removal that cannot happen),
+  the side panel always, and any finished/ended row. No new colour. Never a row
+  tint (conditions never touch the row).
+- **Conditions persist** on a finished row and on a row that ended for another
+  reason (minus the limit). Only the marker's own removal (exit -9 / the flag)
+  drops the 🤖 count, because the terminal 🤖 pill says it.
+- **Nothing at zero, nothing unrecorded:** a blank or 0 field ships None, so no
+  pill, never a "0".
+- **Never in the lab** (Julian: "not in lab"): `online_obs = not
+  common.is_lab(config)` gates the whole thing on the SERVER, so a lab row
+  never carries the values even though the lab records them (the lab rule keeps
+  every monitor invisible and the experimenter is in the room).
+- **Reads only the stored participant fields**, from the raw `_vars` blob like
+  every other row value (no `participant.vars` property read, which flags the
+  row dirty; the same reason as agentmarker/screenrec `_read`). Live because the
+  recorder refreshes them on every batch it ingests; the 2-second poll does the
+  rest. A failure is no pill (logged), never a dead row.
+- **The tab count now follows the trigger engine's level**, not the raw
+  `tab_monitor` flag: it ships at `warn` / `remove` (`triggers.levels`, lab cap
+  included), and its "of N" only at `remove`. Before, `trigger_tab='warn'` with
+  `tab_monitor` off showed nothing, and at `warn` the pill claimed a limit.
+  Prolific as shipped (`tab_monitor` on, no `trigger_tab` = `remove`) is
+  unchanged.
+- **Rejected:** separate columns (empty for almost every row; the column
+  budget is 14% for State, the same reasoning as the waiting-for pill); showing
+  `screen_tab_count` as well (on Prolific the armed tab count is the
+  operator-relevant number; the record-only total is analysis, in the export);
+  showing pre-agreement marker sightings (a second definition of a showing).
+
+**Enforced:** `scripts/tests/dashboard_test.py` D8b (real recorder batches on a
+real monitored page's socket, then `/data` and the served `stateHTML` run in
+node: armed "🤖 1 of 2 now" + "◧ panel 2", zero renders nothing, record-only
+bare blue count, finished keeps the condition without the limit, marker DQ
+drops the count, a lab session with the same stored data ships and renders
+nothing, `trigger_tab='warn'` count without a limit; red with the lab gate
+removed, zero let through, the marker count dropped, the panel pill removed, or
+the tab limit shipped at warn). The site preview's A7 seat carries "🤖 1 of 2"
+next to "👀 2 of 3" (`check_site_previews.py`).
+
+---
+
 ## Monitor layout: `minmax(0,1fr)` tracks, a label-fitting ladder, one-line state cells — 2026-10-03
 
 Styling pass on the experimenter monitor, approved by Julian once the timeline

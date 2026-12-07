@@ -266,6 +266,255 @@ def set_intro_log(code, round_number, value):
         s.close()
 
 
+_SOCKET_RE = re.compile(r'id="otree-live"[^>]*data-socket-url="([^"]+)"')
+_JSVARS_RE = re.compile(r'var js_vars = (\{.*?\});</script>', re.S)
+
+
+def page_live(html):
+    """(socket url, SCREENREC config) of a rendered monitored page — what the
+    screen recorder's script reads to send its batches."""
+    m = _SOCKET_RE.search(html or '')
+    url = m.group(1).replace('&amp;', '&') if m else None
+    j = _JSVARS_RE.search(html or '')
+    try:
+        sr = (json.loads(j.group(1)) if j else {}).get('SCREENREC') or {}
+    except ValueError:
+        sr = {}
+    return url, sr
+
+
+def send_screenrec(client, url, sr, seq, ev, timeout=3.0):
+    """ONE screen-recorder batch on the page's REAL live socket, in the exact
+    shape screenrec.js sends ({type:'screenrec', pi, load, pg, seq, ev}). The
+    recorder stores it and the trigger engine acts on it — the same path a
+    browser takes, so the dashboard reads what a real page would have left."""
+    import threading
+    msg = dict(type='screenrec', pi=sr.get('pi'), load=sr.get('load'),
+               pg=sr.get('pg'), seq=seq, ev=ev)
+    with client.websocket_connect(url) as ws:
+        ws.send_json(msg)
+        got = []
+        t = threading.Thread(target=lambda: got.append(ws.receive_json()),
+                             daemon=True)
+        t.start()
+        t.join(timeout)
+    return got[0] if got else None
+
+
+def js_function(src, name):
+    """The source of one top-level `function name(...) {...}` in the served
+    page, by brace matching (the renderer's own code, not a copy)."""
+    start = src.find('function ' + name + '(')
+    if start < 0:
+        return None
+    i = src.index('{', start)
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == '{':
+            depth += 1
+        elif src[j] == '}':
+            depth -= 1
+            if depth == 0:
+                return src[start:j + 1]
+    return None
+
+
+def render_state_cells(page_html, rows):
+    """Run the SERVED page's own stateHTML (with esc and fmtSecs) over rows in
+    node, and return each cell's VISIBLE TEXT and raw HTML. None when node is
+    not installed (the caller says so; never a silent pass)."""
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        return None
+    fns = [js_function(page_html, n) for n in ('esc', 'fmtSecs', 'stateHTML')]
+    if not all(fns):
+        return None
+    script = ('\n'.join(fns) + '\nvar rows = JSON.parse(process.argv[1]);'
+              '\nconsole.log(JSON.stringify(rows.map(stateHTML)));')
+    out = subprocess.run([node, '-e', script, json.dumps(rows)],
+                         capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        print(out.stderr[-2000:])
+        return None
+    cells = json.loads(out.stdout)
+
+    def visible(h):
+        return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', h)).strip()
+    return [(visible(h), h) for h in cells]
+
+
+def online_observations_section(admin, correct):
+    """D8b. THE ONLINE OBSERVATIONS next to the tab count (2026-12-07): the
+    AI-panel marker (agent_marker_count, a showing open now) and the side panel
+    (screen_side_panel_count / screen_side_panel), produced by REAL screen-
+    recorder batches on a real monitored page's live socket, then read back
+    through /data and rendered by the served page's own stateHTML."""
+    section('D8b. online observations: AI marker + side panel next to the tab '
+            'count; nothing at zero; nothing in the lab')
+    from aidetection import triggers as _trig
+
+    def walked(config_name, **fields):
+        s = ot.create_session(config_name, num_participants=2,
+                              modified_session_config_fields=fields)
+        codes = ot.participant_codes(s)
+        client = ot.client()
+        _, _, resp = walk(client, codes[0], correct, stop_after='quiz',
+                          headers=DESKTOP)
+        url, sr = page_live(resp.text)
+        return s, codes, client, url, sr, resp
+
+    MS = lambda t, eid: [t, 'MS', eid, 'claude_icon', 100]          # noqa: E731
+    MC = lambda t, eid: [t, 'MC', eid, 'claude_icon', 900]          # noqa: E731
+    SIDE = lambda t, eid: [t, 'D', eid, 4000, 'b', 0]               # noqa: E731
+
+    # --- 1. PROLIFIC, marker ARMED at 'remove' ------------------------------
+    pro, pcodes, pc, purl, psr, presp = walked('prolific',
+                                               ai_agent_marker='remove')
+    check(purl is not None and psr.get('load'),
+          f"the participant is on a monitored page with a live socket and the "
+          f"recorder (page {page_name_of(path_of(presp))})")
+    _, rows = rows_by_code(admin, pro)
+    r0 = rows[pcodes[0]]
+    check(r0['ai_marker_count'] is None and r0['side_panel_count'] is None
+          and r0['ai_marker_showing'] is False
+          and r0['side_panel_suspect'] is False,
+          'ZERO: nothing recorded yet -> no marker and no side-panel value '
+          '(no pill, never a "0")')
+    send_screenrec(pc, purl, psr, 1, [MS(100, 'm1')])
+    send_screenrec(pc, purl, psr, 2, [[3000, 'B'], SIDE(7000, 's1'),
+                                      [7500, 'F'], [8000, 'B'],
+                                      SIDE(12000, 's2'), [12500, 'F']])
+    pv = ot.participant_vars(pcodes[0])
+    check(int(pv.get('agent_marker_count') or 0) == 1
+          and int(pv.get('screen_side_panel_count') or 0) == 2,
+          f"the real recorder stored the observations (agent_marker_count "
+          f"{pv.get('agent_marker_count')}, screen_side_panel_count "
+          f"{pv.get('screen_side_panel_count')})")
+    _, rows = rows_by_code(admin, pro)
+    r1 = rows[pcodes[0]]
+    expected_max = _trig.marker_max(dict(ai_agent_marker='remove'))
+    check(r1['ai_marker_count'] == 1 and r1['ai_marker_max'] == expected_max
+          and r1['ai_marker_level'] == 'remove',
+          f"ARMED: the marker count ships WITH its removal limit, like the tab "
+          f"count (got {r1['ai_marker_count']} of {r1['ai_marker_max']}, "
+          f"level {r1['ai_marker_level']})")
+    check(r1['ai_marker_showing'] is True,
+          'the panel is still showing on the page they are on -> showing now')
+    check(r1['side_panel_count'] == 2,
+          f"the side-panel count ships live (got {r1['side_panel_count']})")
+    check(rows[pcodes[1]]['ai_marker_count'] is None
+          and rows[pcodes[1]]['side_panel_count'] is None,
+          'the other participant in the same session shows nothing')
+    page = admin.get(f'{URL}/{pro.code}').text
+    cells = render_state_cells(page, [r0, r1])
+    check(cells is not None,
+          'the served stateHTML ran in node (node is required for this check)')
+    if cells:
+        (t0, h0), (t1, h1) = cells
+        check('🤖' not in t0 and '◧' not in t0 and 'panel' not in t0,
+              f'ZERO renders no observation pill (cell text {t0!r})')
+        check(f'🤖 1 of {expected_max} now' in t1 and '◧ panel 2' in t1,
+              f'PRESENCE: the cell reads "🤖 1 of {expected_max} now" and '
+              f'"◧ panel 2" (cell text {t1!r})')
+        check('spill-ai spill-monitor' in h1 and 'spill-panel spill-observe' in h1,
+              'armed marker = the tab count\'s outlined red; side panel = '
+              'informational blue (record-only)')
+    send_screenrec(pc, purl, psr, 3, [MC(900, 'm1')])
+    _, rows = rows_by_code(admin, pro)
+    check(rows[pcodes[0]]['ai_marker_showing'] is False
+          and rows[pcodes[0]]['ai_marker_count'] == 1,
+          'cleared: "now" goes, the count stays')
+    # A finished row keeps the condition, minus the limit (nobody can be
+    # removed any more); the marker's OWN removal drops it for the 🤖 terminal.
+    set_participant(pcodes[1], **{'vars.agent_marker_count': 2,
+                                  'vars.screen_side_panel': 'suspect'})
+    _, rows = rows_by_code(admin, pro)
+    check(rows[pcodes[1]]['ai_marker_count'] == 2
+          and rows[pcodes[1]]['side_panel_suspect'] is True
+          and rows[pcodes[1]]['side_panel_count'] is None,
+          'a suspect side panel with no counted departure still ships (suspect '
+          'only)')
+    set_participant(pcodes[0], **{'vars.agent_marker_disqualified': True,
+                                  'vars.exit_code': -9})
+    _, rows = rows_by_code(admin, pro)
+    check(rows[pcodes[0]]['terminal'] == 'agent_marker'
+          and rows[pcodes[0]]['ai_marker_count'] is None
+          and rows[pcodes[0]]['side_panel_count'] == 2,
+          'removed by the marker rule: the 🤖 terminal pill says it, no count '
+          'beside it; the side-panel condition stays')
+
+    # --- 2. PROLIFIC, marker 'record' (record-only) and a finished row ------
+    rec, rcodes, rc, rurl, rsr, _ = walked('prolific', ai_agent_marker='record')
+    send_screenrec(rc, rurl, rsr, 1, [MS(100, 'r1')])
+    _, rows = rows_by_code(admin, rec)
+    rr = rows[rcodes[0]]
+    check(rr['ai_marker_count'] == 1 and rr['ai_marker_max'] is None
+          and rr['ai_marker_level'] == 'record',
+          f"RECORD-ONLY: a bare count, no limit (nobody is removed for it) "
+          f"(got {rr['ai_marker_count']} of {rr['ai_marker_max']})")
+    cells = render_state_cells(page, [rr])
+    if cells:
+        t, h = cells[0]
+        check('🤖 1' in t and ' of ' not in t and 'spill-ai spill-observe' in h,
+              f'record-only renders "🤖 1" in informational blue (cell {t!r})')
+    fin =ot.create_session('prolific', num_participants=1,
+                            modified_session_config_fields={
+                                'ai_agent_marker': 'remove'})
+    fcode = ot.participant_codes(fin)[0]
+    walk(ot.client(), fcode, correct, headers=DESKTOP)
+    set_participant(fcode, **{'vars.agent_marker_count': 1,
+                              'vars.screen_side_panel_count': 3})
+    _, frows = rows_by_code(admin, fin)
+    f = frows[fcode]
+    check(f['finished'] is True and f['ai_marker_count'] == 1
+          and f['ai_marker_max'] is None and f['side_panel_count'] == 3,
+          'FINISHED (armed session): the observations stay as conditions, the '
+          'limit goes')
+
+    # --- 3. THE LAB: the same real events, recorded, and NOTHING shown ------
+    lab, lcodes, lc, lurl, lsr, _ = walked('lab', ai_agent_marker='remove')
+    send_screenrec(lc, lurl, lsr, 1, [MS(100, 'l1')])
+    send_screenrec(lc, lurl, lsr, 2, [[3000, 'B'], SIDE(7000, 'ls1'),
+                                      [7500, 'F']])
+    set_participant(lcodes[1], **{'vars.agent_marker_count': 3,
+                                  'vars.screen_side_panel_count': 4,
+                                  'vars.screen_side_panel': 'suspect'})
+    lv = ot.participant_vars(lcodes[0])
+    check(int(lv.get('agent_marker_count') or 0) == 1
+          and int(lv.get('screen_side_panel_count') or 0) == 1,
+          f"PRESENCE in the data: the lab recorded both (agent_marker_count "
+          f"{lv.get('agent_marker_count')}, screen_side_panel_count "
+          f"{lv.get('screen_side_panel_count')})")
+    _, lrows = rows_by_code(admin, lab)
+    for code in lcodes:
+        lr = lrows[code]
+        check(lr['ai_marker_count'] is None and lr['ai_marker_max'] is None
+              and lr['ai_marker_showing'] is False
+              and lr['side_panel_count'] is None
+              and lr['side_panel_suspect'] is False,
+              f'LAB: nothing ships for {code}, whatever is stored')
+    lpage = admin.get(f'{URL}/{lab.code}').text
+    cells = render_state_cells(lpage, [lrows[c] for c in lcodes])
+    if cells:
+        check(all('🤖' not in t and '◧' not in t for t, _ in cells),
+              f'LAB: no observation pill renders ({[t for t, _ in cells]!r})')
+
+    # --- 4. the TAB count follows the trigger's level -----------------------
+    # 'warn' (trigger_tab) never removes, so its count ships WITHOUT a limit.
+    tw = ot.create_session('prolific', num_participants=1,
+                           modified_session_config_fields={'trigger_tab': 'warn'})
+    twc = ot.participant_codes(tw)[0]
+    walk(ot.client(), twc, correct, stop_after='quiz', headers=DESKTOP)
+    set_participant(twc, **{'vars.tab_monitor_focus_loss_count': 1})
+    _, trows = rows_by_code(admin, tw)
+    check(trows[twc]['monitor_count'] == 1 and trows[twc]['monitor_max'] is None,
+          f"tab trigger at 'warn': the count ships with NO limit (nobody is "
+          f"removed) (got {trows[twc]['monitor_count']} of "
+          f"{trows[twc]['monitor_max']})")
+
+
 def main():
     from intro.quiz_items import QUIZ_ITEMS
     from quiz_answers import CORRECT, WRONG   # one derivation, from the shipped items
@@ -1239,6 +1488,8 @@ def main():
     page = admin.get(f'{URL}/{ret.code}').text
     check('👤' in page and 'arrived' in page,
           'the served page ships the arrival-count segment (👤 X of Y)')
+
+    online_observations_section(admin, correct)
 
     section('D9. the admin Report TAB — a convenience layer over the '
             'standalone URL')

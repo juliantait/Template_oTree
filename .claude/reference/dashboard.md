@@ -31,6 +31,17 @@ consent, ❌ comprehension DQ, 👀 tab-monitor DQ. A row turns **amber** after 
 long on one page, and rows that never arrived are dimmed with a header toggle to
 hide them. It repaints on a poll with a **2-second floor**.
 
+**The State cell also carries the live online observations** (online sessions
+only, never in the lab; `.claude/decisions/dashboard.md`, 2026-12-07): next to
+the tab count `👀 2 of 3`, the AI-panel marker `🤖 1 of 2` (`agent_marker_count`;
+"of N" and outlined red only while the marker rule can still remove them, i.e.
+level `remove` on an active row; `now` while the panel is showing on their
+current page) and the side panel `◧ panel 2 · suspect`
+(`screen_side_panel_count`, `screen_side_panel`; record-only, always outlined
+blue). Nothing at zero. They are conditions: they stay on a finished row. The
+tab count itself follows the tab trigger's level (`warn` / `remove`; "of N"
+only at `remove`).
+
 **Access is oTree's own admin login, which means it is exactly as protected as
 `OTREE_AUTH_LEVEL` makes it.** The dashboard reuses `AdminView`'s login check
 rather than inventing one (and is deliberately stricter than oTree in one respect:

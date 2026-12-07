@@ -72,6 +72,8 @@ WHAT THE FIXTURE EXERCISES (one row each unless combined, per the row budget)
     * NEW: all four terminal/ejection pills (on the four online rows), a live
       tab-monitor count climbing towards its limit on an in-progress row, and
       the awaiting-return pill on a finished row with no "back" click recorded
+      (and, since 2026-12-07, the screen recorder's AI-marker count "🤖 1 of 2"
+      next to the tab count on A7; measured to stay on one line at 1920)
       — the last two riding LAB seats (A7 and B3), because the demo shows the
       lab labels carrying the full pill vocabulary rather than spending a scarce
       online row on each.
@@ -185,6 +187,15 @@ def _row(label, step, **kw):
         awaiting_return=False,   # finished, no "back" click — redirect sessions
         monitor_count=None,      # tab-monitor count while it climbs
         monitor_max=None,
+        # THE ONLINE OBSERVATIONS (screen recorder, online sessions only;
+        # _online_observations): AI-panel marker and side panel. None/False =
+        # no pill.
+        ai_marker_count=None,
+        ai_marker_max=None,
+        ai_marker_level=None,
+        ai_marker_showing=False,
+        side_panel_count=None,
+        side_panel_suspect=False,
         entry_only=False,
         # THE OVERVIEW's inputs, in _participant_row's shape. `treatment` feeds
         # the per-cell FINISHED split; `waiting_for` is [] for everybody because
@@ -300,7 +311,10 @@ ROWS = [
     _row('A7', 'main', current_page='GameStart',
          round=6, round_total=ROUNDS_TOTAL,
          quiz=_quiz('green', 1, 2), intro_seconds=172,
-         monitor_count=2, monitor_max=3),
+         monitor_count=2, monitor_max=3,
+         # …and NEXT TO IT the screen recorder's AI-panel marker count, armed
+         # at 'remove' (an online-only observation, like the tab count).
+         ai_marker_count=1, ai_marker_max=2, ai_marker_level='remove'),
 
     # STALLED ON A TASK ROUND: the second amber phase, judged against the
     # per-round 3:00 threshold rather than the intro's 8:00.
