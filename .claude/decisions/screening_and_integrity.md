@@ -6,7 +6,105 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The screen recorder: one recorder, one stream, triggers on top; only a hidden tab is a tab violation — 2026-12-07
+
+AI detection iteration 3 (spec `_ai/screen_recorder_spec.md`, inventory
+`_ai/screen_recorder_inventory.md`, both untracked). Five browser recorders
+measured "the window" five different ways (tab monitor, focus trace, telemetry,
+page trace, page watch); the tab monitor, the focus trace and the AI-panel
+marker watch are now ONE script (`_static/aidetection/screenrec.js`), ONE
+compact event stream per page load (`participant.screen_log`,
+`aidetection/screenrec.py`) and ONE trigger engine (`aidetection/triggers.py`)
+that alone decides what an event does. Deleted: `tab_monitor.js`,
+`focus_trace.js`, `agentwatch.js`, `tabmonitor_assets.html`,
+`aidetection/tabrecord.py`, `aidetection/labrecord.py` (their rules live in
+`triggers.py`). Code stays in `aidetection/` + `_static/aidetection/`
+(everything in one place, Julian); `core/common.py` keeps one-line delegations
+so no caller changed.
+
+Julian's decisions (7 Dec), each binding:
+
+1. **Levels `off` / `record` / `warn` / `remove`.** `warn` warns at every
+   occurrence and NEVER removes; `remove` warns, then removes at the max-th
+   (the old tab monitor; the old marker `'warn'`). The marker's `'exclude'`
+   stays working as an alias: `remove` with max 1. **Consequence, on
+   purpose:** a config with `ai_agent_marker='warn'` (the `AGENT_TEST` preset)
+   no longer removes at the 2nd showing; use `'remove'` for the old behaviour.
+   The tab trigger's level: new key `trigger_tab` (None = follow the old keys,
+   so a frozen session keeps its behaviour: `tab_monitor` on = `remove`,
+   `tab_record_only` = `record`).
+2. **Only a HIDDEN tab is a tab violation.** A departure past
+   `tab_monitor_threshold_ms` counts toward `tab_monitor_*` only with the tab
+   hidden (`visibilitychange`). A focus loss while the tab stays visible (a
+   browser side panel such as Claude in Chrome, a second screen, an OS
+   dialog) is NOT a tab violation any more: it feeds a separate **side-panel
+   trigger, record-only** (`screen_side_panel_count`, a `T` event), until lab
+   data shows how often humans do it. **This changes the Prolific tab
+   monitor:** before, a blur alone held for 4 s warned and (the 2nd) removed.
+   *Accepted cost:* an alt-tab to another application that leaves the browser
+   window visible is no longer a violation (most OSes and Chrome report a
+   fully covered window as hidden, a partly covered one not). *Rejected:*
+   keeping blur in the tab trigger, which is what made AI side panels and
+   second screens look like tab switches. The red countdown overlay now runs
+   on a hidden tab only, so in practice a participant sees the modal on
+   return, rarely the overlay.
+3. **Unarmed triggers are evaluated at `record`.** The lab (nothing armed) and
+   the pages before the agreement fill the verdict columns ("what would have
+   fired"): `screen_tab_count` / `screen_side_panel_count` on every page,
+   `tab_observed_*` on the lab's monitored pages, the marker log with mode
+   `pre_agreement` on the `before` pages (so `ai_agent_marker_pre_agreement`
+   now only decides whether those pages open a live socket; without it the
+   events ride the page's POST).
+4. **The input tracer is the next iteration.** Mouse path, clicks, keys,
+   paste, the page trace and behaviour capture are untouched; the page watch
+   keeps its duplicate focus / window / injection parts until then.
+5. **Every existing column stays**, derived from the stream:
+   `tab_monitor_*`, `tab_observed_*`, `agent_marker_*`,
+   `main.Player.focus_trace_*` (now computed on the server at the task POST
+   from that load's events, old rules; the two hidden inputs are gone).
+   `screen_log` is one raw-export column.
+
+Further decisions made while building (say so if wrong):
+
+- **Arming moved to the server**: the stage stamp `tab_monitor_agreed`, not
+  `sessionStorage` (a second spelling of "armed" that a cleared storage or a
+  second tab gets wrong). The agreement page still writes the flag for one
+  release; `focus_loss` (the old message) is still handled for one release,
+  counted as a tab loss (it has no kind).
+- **The lab threshold stays 4 s**, comparable to Prolific; the focus trace
+  still records every departure. The hidden AI note stays in the lab.
+- **Prolific `before` pages keep no live socket** (deviation from the spec,
+  which gave them one whenever the recorder runs): the recorder there sends
+  by the page's POST and the beacon, so Enter in the Prolific ID field keeps
+  submitting. The lab's `before` pages have their socket as before.
+- **Missed-at-least fixed**: the server total now includes
+  `tab_observed_count`. The old core compared the client's running count
+  with the two removal / outro counters only, so after record-only losses
+  (every lab session, `tab_record_only`) the first outro loss reported a false
+  `tab_monitor_focus_losses_missed_at_least`.
+- **The client click guard is one rule** (blur while the mouse is down or
+  within 300 ms of mousedown / mouseup), the union of the tab monitor's and
+  the focus trace's former two.
+
+**Enforced:** `scripts/tests/screenrec_legacy_equivalence_test.py` (the old
+counting core frozen in the test; every legacy column equal on the same
+sequences, both through a stream `D` event and the old `focus_loss`; red with
+the frozen or the production threshold perturbed),
+`screenrec_trigger_test.py` (levels, arming x phase, lab cap, side panel,
+hidden-only, markers; red with the lab cap and the hidden-only rule neutered),
+`screenrec_stream_test.py`, `screenrec_browser_check.py` (Chromium, real
+socket, POST and beacon fallbacks, the side-panel scenario, the no-JS submit),
+`focus_trace_test.py`, `aidetection*_test.py`, the journey's lab legs.
+
+---
+
 ## The lab is record-only: every monitor runs, nothing is shown, nobody is removed — 2026-12-07
+
+> **Code moved 2026-12-07 (the screen recorder, entry above):** `labrecord.py` /
+> `tabrecord.py` are now the trigger engine's lab cap and the tab trigger at
+> `record` (`aidetection/triggers.py`); `TAB_MONITOR_ARMED` is gone (the lab's
+> tab trigger runs unarmed at `record`, which is what it did); only a hidden
+> tab counts. The decisions below stand.
 
 Julian: "in the lab everything is record only." One rule: in a lab session every
 monitor runs, RECORDS ONLY, and is invisible to the participant. Lab participants
@@ -432,6 +530,13 @@ on an **A/B split**, and every piece below is placed to keep that split coherent
 ---
 
 ## Passive focus trace ported alongside the tab monitor, as a separate observer — 2026-08-18
+
+> **Superseded in part 2026-12-07 (the screen recorder):** `focus_trace.js`
+> and the two hidden inputs are gone; the same two columns are derived on the
+> server from the screen recorder's stream of the task page, by the same rules
+> (blur + hidden pair once, the in-page click guard, an interval open at
+> submit counted, navigation not a departure). It still measures only and
+> never touches the tab-monitor counters.
 
 Ported the passive focus/multitasking trace from `exp_pilots` (which forked from
 this template) as NET-NEW per-page MEASUREMENT, added ALONGSIDE the existing tab

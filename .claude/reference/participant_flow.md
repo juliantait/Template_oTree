@@ -145,7 +145,7 @@ flowchart TD
 modules may not ENFORCE in a lab session**
 — `scripts/prelaunch_check.py` FAILS on a lab config with `quiz_comprehension_dq` on
 or a tab monitor that could remove anyone (since 2026-12-07 the lab tab monitor runs
-record-only and invisibly, `aidetection/labrecord.py`). The
+record-only and invisibly, the lab cap in `aidetection/triggers.py`). The
 reason is conceptual: in the lab, a participant who does not consent or does not
 pass the comprehension check simply cannot do the study, and that essentially
 never happens because people know what they signed up for when they come to the

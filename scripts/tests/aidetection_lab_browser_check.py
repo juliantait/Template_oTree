@@ -87,6 +87,17 @@ def blur_for(page, seconds):
     page.evaluate("() => window.dispatchEvent(new Event('focus'))")
 
 
+def hide_for(page, seconds):
+    """The tab goes HIDDEN (only a hidden tab is a tab violation since
+    2026-12-07): document.hidden overridden, visibilitychange fired, as the
+    browser does on a tab switch (headless Chromium pins visibility)."""
+    page.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+        window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('visibilitychange')); }""")
+    time.sleep(seconds)
+    page.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
+        document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }""")
+
+
 def test_lab_journey(browser, server):
     section('1. a lab journey as shipped: every recorder on, nothing visible')
     sess = api_session(server, 'lab', 1)
@@ -112,13 +123,14 @@ def test_lab_journey(browser, server):
             bad_pages.append((name, inv))
         if name == 'instructing' and not blurred:
             blurred = True
-            check(page.evaluate('() => window._tabmonStarted === true'),
-                  '1 the tab monitor armed itself on instructing without an "I agree" click')
-            ms = page.evaluate('() => js_vars.TAB_MONITOR_CONFIG.threshold_ms')
-            blur_for(page, ms / 1000 + 1.0)
+            check(page.evaluate('() => !!window.__screenrec && window.__screenrec.tabLevel') == 'record'
+                  and page.evaluate('() => window.__screenrec.tabUi') is False,
+                  '1 the tab trigger runs on instructing without an "I agree" click: unarmed, record, no UI')
+            ms = page.evaluate('() => js_vars.SCREENREC.thr')
+            hide_for(page, ms / 1000 + 1.0)
             got = lambda: pvars(server, sess, code, ['tab_observed_count']).get('tab_observed_count')  # noqa: E731
             check(wait(lambda: got() == 1, timeout=8),
-                  f'1 a blur past the threshold is RECORDED (tab_observed_count {got()})')
+                  f'1 a hidden tab past the threshold is RECORDED (tab_observed_count {got()})')
             inv = page.evaluate(INVISIBLE)
             check(not inv['tabmonBuilt'] and not inv['shown'],
                   f'1 ...with no overlay or modal ever built ({inv})')
@@ -146,7 +158,9 @@ def test_lab_journey(browser, server):
             page.locator('#id_bank_confirmation').fill(IBAN)
         elif name in submits:
             vals = {k: v for k, v in submits[name].items() if v != ''}
-            if name == 'GameStart' and not traced and page.locator('#focus_trace_departures').count():
+            # (no hidden focus-trace inputs since 2026-12-07: the server derives
+            # the trace from the screen recorder's stream of this page)
+            if name == 'GameStart' and not traced:
                 traced = True
                 blur_for(page, 0.6)
         if vals:
@@ -199,8 +213,8 @@ def test_lab_misconfigured(browser, server):
         with page.expect_navigation(timeout=30000):
             page.evaluate(SUBMIT)
     check(met == LAB_PAGES_START, f'2 no agreement page ({met})')
-    check(page.evaluate('() => !!window.__agentwatch && window.__agentwatch.mode') == 'record',
-          "2 agentwatch.js runs in 'record' on instructing (session says 'exclude')")
+    check(page.evaluate('() => !!window.__screenrec && window.__screenrec.marker') == 'record',
+          "2 the marker trigger runs in 'record' on instructing (session says 'exclude')")
     page.evaluate(ADD_CLAUDE)
     got = lambda: pvars(server, sess, code, ['agent_marker_log']).get('agent_marker_log') or []  # noqa: E731
     check(wait(lambda: any(e.get('phase') == 'shown' for e in got())),

@@ -352,10 +352,15 @@ def main_test():
     check(state(codes[4]).get('start') is None, '...and stamps nothing')
 
     section('G. the tab monitor still works through the wrapped bindings')
-    check('TAB_MONITOR_CONFIG' in js_vars_of(resp.text), 'js_vars still carries the monitor config (spread)')
-    ws_send(c5, socket_url(resp.text), [{'type': 'focus_loss', 'event_id': 'clock-e1', 'count': 1}])
-    check(wait_for(lambda: int(row(codes[4])['vars'].get('tab_monitor_focus_loss_count') or 0) == 1),
-          'a focus_loss on the timed page is still counted (delegated)')
+    _sr = js_vars_of(resp.text).get('SCREENREC') or {}
+    check(bool(_sr), 'js_vars still carries the monitor config (spread; the screen recorder since 2026-12-07)')
+    # The 'test' config is a LAB session: since 2026-12-07 a lab loss is
+    # recorded in tab_observed_count (the trigger engine's lab cap), not in the
+    # removal counter. What is under test is that the message is DELEGATED.
+    ws_send(c5, socket_url(resp.text), [{'type': 'screenrec', 'pi': _sr.get('pi'), 'load': _sr.get('load'),
+                                          'seq': 1, 'ev': [[4100, 'D', 'clock-e1', 4000, 'h', 1]]}])
+    check(wait_for(lambda: int(row(codes[4])['vars'].get('tab_observed_count') or 0) == 1),
+          'a tab loss on the timed page is still counted (delegated)')
 
     section('N. the no-JS submit: nothing sent, the hidden field empty')
     resp = submit(c5, resp, '')

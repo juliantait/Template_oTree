@@ -5,6 +5,7 @@ from settings import INSTITUTION_NAME, SESSION_CONFIG_DEFAULTS, STATIC_VERSION
 from core import common
 from core import participant_tab_monitor
 from core import page_clock
+from aidetection import hooks as aidetection_hooks
 num_experimental_rounds = SESSION_CONFIG_DEFAULTS['num_experimental_rounds']
 
 # One implementation, in common.flag (raw config.get — see its docstring for
@@ -99,10 +100,13 @@ class Player(BasePlayer):
     # disabled/blocked) is stored, not rejected. Only collected when the
     # telemetry_passive_capture flag is on.
     client_ms = models.LongStringField(blank=True)
-    # PASSIVE FOCUS TRACE — per-page MEASUREMENT, filled by hidden fields on this
-    # page's OWN form (no side request), the same reliable path as client_ms. A
-    # SEPARATE OBSERVER from the tab monitor (tab_monitor_* participant fields):
-    # it only MEASURES, never enforces — see _static/global/js/focus_trace.js and
+    # PASSIVE FOCUS TRACE — per-page MEASUREMENT: every departure from the task
+    # page (any length) and the ms away. Since 2026-12-07 DERIVED ON THE SERVER
+    # from the screen recorder's stream of the load that submitted
+    # (aidetection/screenrec.focus_trace, the old focus_trace.js rules; the
+    # stream rides the page's own POST, so it is as reliable as the hidden
+    # fields were). A SEPARATE MEASURE from the tab monitor (tab_monitor_*
+    # participant fields): it only MEASURES, never enforces — see
     # .claude/decisions/screening_and_integrity.md. Named under the non-colliding `focus_trace_` family
     # DELIBERATELY: `tab_monitor_focus_loss_count` already exists and means a
     # different thing (long departures on monitored pages that count toward
@@ -278,8 +282,8 @@ class GameStart(page_clock.TimedPage, TaskPage):
         fields = ['slider_payoff_points']
         if _flag(player, 'telemetry_passive_capture'):
             fields.append('client_ms')
-        if _flag(player, 'telemetry_focus_trace'):
-            fields += ['focus_trace_departures', 'focus_trace_unfocused_ms']
+        # (No focus-trace fields here since 2026-12-07: they are derived from
+        # the screen recorder's stream on the server, never posted.)
         # The clock's hidden time-out flag, only while the round is timed.
         fields += page_clock.form_fields(player, GameStart)
         return fields
@@ -288,7 +292,6 @@ class GameStart(page_clock.TimedPage, TaskPage):
         return dict(
             task_template_vars(self),
             telemetry_passive_capture=_flag(self, 'telemetry_passive_capture'),
-            telemetry_focus_trace=_flag(self, 'telemetry_focus_trace'),
             # the top bar's countdown (clock_on, clock_text, clock_pct)
             **page_clock.template_vars(self, GameStart),
         )
@@ -319,6 +322,11 @@ class GameStart(page_clock.TimedPage, TaskPage):
         if _flag(player, 'telemetry_passive_capture'):
             common.extra_set(player.participant, f'client_ms_round_{player.round_number}',
                              player.field_maybe_none('client_ms') or '')
+        # The passive focus trace, derived from the screen recorder's stream
+        # of this page (aidetection/screenrec.py; it replaced focus_trace.js
+        # and its two hidden inputs on 2026-12-07). Blank without JavaScript.
+        if _flag(player, 'telemetry_focus_trace'):
+            aidetection_hooks.focus_trace(player)
 
 
 def finish_task_block(player):

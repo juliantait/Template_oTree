@@ -3778,10 +3778,11 @@ def check_overlay(server, browser):
     code, _ = walk_to(server.base, session, TASK_PAGES[0])
     for vp_name, vp in VIEWPORTS.items():
         context = browser.new_context(viewport=vp)
-        # ARM THE MONITOR the way the study does: the tab-monitor agreement page
-        # sets sessionStorage.tabMonitorAgreed, and tab_monitor.js builds no
-        # DOM at all until it is set. The walk above passed that page over plain
-        # HTTP, so this browser has never run its script.
+        # ARMED the way the study does: the walk above passed the agreement
+        # page, whose stage stamp arms the tab trigger on the server (since
+        # 2026-12-07; screenrec.js builds the overlay only where the server
+        # says the trigger is armed). The sessionStorage flag below is what
+        # the old tab_monitor.js needed; harmless now.
         context.add_init_script(
             "try { sessionStorage.setItem('tabMonitorAgreed', '1'); } catch (e) {}")
         page = context.new_page()
@@ -3978,14 +3979,14 @@ def check_outro_never_ejects(server, pw):
         # monitor never engaged: the script started, the server sent the
         # config, and the config says record-only.
         armed = page.evaluate("""() => ({
-            started: !!window._tabmonStarted,
-            cfg: (typeof js_vars !== 'undefined' && js_vars.TAB_MONITOR_CONFIG)
-                 || null,
+            started: !!window.__screenrec,
+            cfg: (typeof js_vars !== 'undefined' && js_vars.SCREENREC
+                  && js_vars.SCREENREC.trig && js_vars.SCREENREC.trig.tab) || null,
             live: typeof liveSend === 'function'})""")
         check(armed['started'], 'the monitor script actually started '
-                                '(window._tabmonStarted)')
-        check(bool(armed['cfg']) and armed['cfg'].get('ejects') is False,
-              f'this page\'s js_vars carry TAB_MONITOR_CONFIG with ejects:false '
+                                '(window.__screenrec, the screen recorder)')
+        check(bool(armed['cfg']) and armed['cfg'].get('ui') is False,
+              f'this page\'s js_vars carry the tab trigger with ui:false '
               f'(got {armed["cfg"]})')
         check(armed['live'], 'the live socket is up (liveSend exists)')
 
@@ -4011,6 +4012,17 @@ def check_outro_never_ejects(server, pw):
                 window.addEventListener('blur',
                     () => { window._blurSeen = true; }, {once: true}); }""")
             bcdp.send('Target.activateTarget', {'targetId': distractor_tid})
+            # SINCE 2026-12-07 ONLY A HIDDEN TAB IS A TAB VIOLATION. Under this
+            # harness (Playwright-driven headed Chromium under Xvfb) the study
+            # page stays VISIBLE while the distractor is in front (measured
+            # 2026-12-07: visibilityState 'visible', also with the distractor
+            # as a same-window tab and with the window minimised), so the
+            # browser reports a focus loss with the page visible: a
+            # SIDE-PANEL departure, recorded in screen_side_panel_count. What
+            # this leg proves is unchanged: a real departure in the outro past
+            # the threshold is RECORDED and never ejects. The hidden-tab path
+            # into the outro column is proven in screenrec_trigger_test.py (C)
+            # and, with the hidden state simulated, screenrec_browser_check.py.
             # Hold the tab away for LONGER than the violation threshold, so
             # the monitor's own timer runs out for real.
             page.wait_for_timeout(threshold_ms + 2000)
@@ -4020,6 +4032,7 @@ def check_outro_never_ejects(server, pw):
             # Measured WHILE the tab is still away — the moment the ejecting
             # phase would be showing its full-screen overlay.
             ui = page.evaluate("""() => ({
+                vis: document.visibilityState,
                 overlay: !!document.querySelector('.tabmon-overlay'),
                 overlayVisible: !!document.querySelector(
                     '.tabmon-overlay.is-visible'),
@@ -4048,15 +4061,22 @@ def check_outro_never_ejects(server, pw):
             try:
                 p = s.query(Participant).filter_by(code=code).one()
                 outro_count = p.vars.get('tab_monitor_focus_loss_count_outro') or 0
+                side_count = p.vars.get('screen_side_panel_count') or 0
+                d_kinds = [e[4] for r in (p.vars.get('screen_log') or {}).values()
+                           for e in r.get('ev', []) if e[1] == 'D']
                 eject_count = p.vars.get('tab_monitor_focus_loss_count') or 0
                 dq = bool(p.vars.get('tab_monitor_disqualified'))
                 exit_code = p.vars.get('exit_code')
             finally:
                 s.close()
-            check(outro_count == cycle,
-                  f'cycle {cycle}: the violation IS recorded server-side, in '
-                  f'the outro\'s own column (tab_monitor_focus_loss_count_outro = '
-                  f'{outro_count})')
+            hidden_away = ui['vis'] == 'hidden'
+            check(len(d_kinds) == cycle
+                  and (outro_count if hidden_away else side_count) == cycle,
+                  f'cycle {cycle}: the departure IS recorded server-side, as the '
+                  f'browser reported it (page {ui["vis"]} while away: '
+                  f'{"the outro tab column" if hidden_away else "the side-panel count"}; '
+                  f'tab_monitor_focus_loss_count_outro = {outro_count}, '
+                  f'screen_side_panel_count = {side_count}, stream departures {d_kinds})')
             check(eject_count == 0,
                   f'cycle {cycle}: the EJECTING column is untouched '
                   f'(tab_monitor_focus_loss_count = {eject_count})')

@@ -124,7 +124,7 @@ def focus(eid, index=None, with_index=True):
 def main_test():
     client = ot.client()
     # recruitment 'prolific': this suite tests the ENFORCING counter, and a lab
-    # session never enforces since 2026-12-07 (aidetection/labrecord.py: the
+    # session never enforces since 2026-12-07 (aidetection/triggers.py lab cap: the
     # lab tab monitor records only, in tab_observed_*).
     sess = ot.create_session('test', num_participants=3, modified_session_config_fields={
         'tab_monitor': True, 'tab_monitor_max_violations': 3, 'recruitment': 'prolific'})
@@ -132,9 +132,9 @@ def main_test():
 
     section('A. the page carries its own index')
     resp = walk_to(client, codes[0], lambda p: p == 'instructing')
-    cfg = js_vars_of(resp.text).get('TAB_MONITOR_CONFIG') or {}
+    cfg = js_vars_of(resp.text).get('SCREENREC') or {}
     now = index_of(codes[0])
-    check(cfg.get('page_index') == now, f'TAB_MONITOR_CONFIG.page_index {cfg.get("page_index")} == current index {now}')
+    check(cfg.get('pi') == now, f'SCREENREC.pi {cfg.get("pi")} == current index {now} (the screen recorder, 2026-12-07)')
     url = socket_url(resp.text)
 
     section('B. ejecting phase: stale not counted (logged), current and index-less counted')
@@ -150,6 +150,18 @@ def main_test():
     send(client, url, [focus('n1', with_index=False)])
     c, _, _, _ = counts(codes[0])
     check(c == 2, f'a report with no index (old cached script) counts as before (count {c})')
+    # the screen recorder's own message: a hidden-tab departure (D, k 'h') in a
+    # batch from a stale tab is logged, never counted; from this page it counts
+    send(client, url, [{'type': 'screenrec', 'pi': now - 1, 'load': 'stale-L', 'seq': 1,
+                        'ev': [[4100, 'D', 'sd1', 4000, 'h', 3]]}])
+    c, _, stale, _ = counts(codes[0])
+    check(c == 2 and len(stale) == 2 and stale[-1].get('event_id') == 'sd1',
+          f'a stream D event from a stale tab: logged, not counted (count {c}, logged {len(stale)})')
+    send(client, url, [{'type': 'screenrec', 'pi': now, 'load': cfg.get('load'), 'seq': 1,
+                        'ev': [[4100, 'D', 'cd1', 4000, 'h', 3]]}])
+    c, _, _, v = counts(codes[0])
+    check(c == 3 and v.get('tab_monitor_disqualified') is True,
+          f'a stream D event from this page counts (count {c}; the 3rd removes, threshold 3)')
 
     section('C. stale reports can never disqualify')
     resp = walk_to(client, codes[1], lambda p: p == 'instructing')
@@ -167,9 +179,9 @@ def main_test():
     now2 = index_of(codes[2])
     url2 = socket_url(resp.text)
     check(page in OUTRO_PAGES and url2 is not None, f'on an outro page with a live socket ({page})')
-    cfg2 = js_vars_of(resp.text).get('TAB_MONITOR_CONFIG') or {}
-    check(cfg2.get('page_index') == now2 and cfg2.get('ejects') is False,
-          f'the outro page carries its index too, record-only ({cfg2})')
+    cfg2 = js_vars_of(resp.text).get('SCREENREC') or {}
+    check(cfg2.get('pi') == now2 and ((cfg2.get('trig') or {}).get('tab') or {}).get('ui') is False,
+          f'the outro page carries its index too, record-only ({cfg2.get("pi")}, {cfg2.get("trig")})')
     send(client, url2, [focus('os1', now2 - 1)])
     _, co, stale, _ = counts(codes[2])
     check(co == 0 and len(stale) == 1, f'stale: outro count {co}, logged {len(stale)}')

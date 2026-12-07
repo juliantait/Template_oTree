@@ -21,8 +21,8 @@ blank: outro.Player.ai_self_report and before.Player.ai_agree.)
 
 THE LAB PROFILE IS THE OTHER SIDE (Julian, 2026-12-07: "in the lab everything
 is record only"): settings.RECRUITMENT_PROFILES['lab'] spreads LAB_RECORD
-(below), so a lab session runs every recorder, invisibly, and labrecord.py
-enforces in code that nothing there can warn, remove or show anything. The
+(below), so a lab session runs every recorder, invisibly, and the trigger
+engine's lab cap (triggers.py) enforces in code that nothing there can warn, remove or show anything. The
 defaults above are what the PROLIFIC profile (and a bare config) gets.
 
 NOT HERE, ON PURPOSE: the template's own bot detection (welcome decoy, DOT-BI,
@@ -36,7 +36,7 @@ This file has no oTree imports, so settings.py can import it at load time.
 
 DETECTION_DEFAULTS = {
     'ai_agent_marker': {
-        'module': 'aidetection/agentmarker.py + _static/aidetection/agentwatch.js',
+        'module': 'aidetection/agentmarker.py (the ai_marker trigger; browser half: the screen recorder)',
         'records': ('agent DOM markers (ChatGPT agent overlay / favicon badge / sidebar, '
                     'Claude SVG icon link): agent_marker_count, agent_marker_log, '
                     'agent_marker_disqualified'),
@@ -46,8 +46,10 @@ DETECTION_DEFAULTS = {
         'can_enforce': True,
         'config': {
             # 'off' | 'record' (log only, no overlay) | 'warn' (overlay asking to
-            # close the assistant; the ai_agent_marker_max_warnings-th distinct
-            # showing removes) | 'exclude' (warn with a maximum of 1).
+            # close the assistant; NEVER removes, since 2026-12-07) | 'remove'
+            # (warn, and the ai_agent_marker_max_warnings-th distinct showing
+            # removes: what 'warn' did before 2026-12-07) | 'exclude' (kept as
+            # an alias: remove with a maximum of 1).
             'ai_agent_marker': 'off',
             'ai_agent_marker_max_warnings': 2,
             # PAGE SUBSET (see PAGE_SUBSET_KEYS): every monitored page except
@@ -153,7 +155,7 @@ DETECTION_DEFAULTS = {
         },
     },
     'tab_record_only': {
-        'module': 'aidetection/tabrecord.py (hooks in core/common.py)',
+        'module': 'aidetection/triggers.py (the tab trigger at level record)',
         'records': 'participant.tab_observed_count, tab_observed_log; tab_monitor_flag observed',
         'can_enforce': False,
         'config': {
@@ -162,8 +164,33 @@ DETECTION_DEFAULTS = {
             # land in tab_observed_count / _log (not the task counter). For
             # runs of our own AI agents, whose side panel takes focus. A
             # PROLIFIC tester switch: a lab session is record-only anyway
-            # (labrecord.py) and never sets or needs this key.
+            # (the lab cap in triggers.py) and never sets or needs this key.
+            # Read by triggers.tab_level: tab_monitor on + this = 'record'.
             'tab_record_only': False,
+        },
+    },
+    'screen_recorder': {
+        'module': 'aidetection/screenrec.py + triggers.py + _static/aidetection/screenrec.js',
+        'records': ("participant.screen_log: one compact event stream per page load (focus / "
+                    "hidden tab, pointer exits with the edge, viewport, agent markers, foreign "
+                    "nodes); reader columns screen_tab_count, screen_side_panel_count, "
+                    "screen_right_exits, screen_viewport_shrinks, screen_side_panel"),
+        # the recorder itself never enforces; the triggers on top of it do
+        # (tab: exit -3, AI-panel marker: exit -9), each at its own level
+        'can_enforce': False,
+        'config': {
+            # True in BOTH recruitment profiles. The tab monitor, the focus
+            # trace and the AI-panel markers switch the recorder on by
+            # themselves (screenrec.active), so False here only matters for a
+            # study with all of them off.
+            'screen_recorder': False,
+            # THE TAB TRIGGER'S LEVEL (triggers.tab_level): None (default) =
+            # follow the old keys (tab_monitor on = 'remove': warn, remove at
+            # tab_monitor_max_violations; + tab_record_only = 'record'), so a
+            # frozen session keeps its behaviour. Or 'off' / 'record' / 'warn'
+            # (warn every time, NEVER remove) / 'remove'. The lab caps every
+            # level at 'record'; the agreement page still needs tab_monitor on.
+            'trigger_tab': None,
         },
     },
     'attest_buttons': {
@@ -310,6 +337,13 @@ PARTICIPANT_FIELDS = [
     'bot_dotbi_log',              # DOT-BI: [{t, variant, answer, ms, correct}] one per graded try (dotbi_retry on)
     'tab_observed_count',         # tab_record_only: focus losses recorded on enforcing pages (never removes)
     'tab_observed_log',           # tab_record_only: [{page, app, round, page_index, ts}] behind the count
+    # iteration 3: the screen recorder (screenrec.py)
+    'screen_log',                 # {page-load key: {page, app, round, pi, load, rx, sq, ev: [[t, kind, ...]]}}
+    'screen_tab_count',           # departures past the threshold with the tab HIDDEN, every page, armed or not
+    'screen_side_panel_count',    # departures past the threshold with the tab VISIBLE (side-panel trigger, record-only)
+    'screen_right_exits',         # pointer exits by the right edge
+    'screen_viewport_shrinks',    # page width dropped >= 200 px with the outer window unchanged
+    'screen_side_panel',          # '' | 'suspect' (a shrink + a visible-tab focus loss or right exit on one load)
 ]
 
 
@@ -371,11 +405,12 @@ AGENT_TEST = preset(
 # 'record' (pre-agreement too), page watch, page trace; the hidden AI note
 # (visually hidden, in the DOM and accessibility tree only) and the hidden
 # attestation (buttons still read "Next"). Explicitly OFF: the tick (a
-# visible checkbox; Prolific-only, labrecord.tick_allowed), the self-report
+# visible checkbox; Prolific-only, triggers.tick_allowed), the self-report
 # (a visible page) and the DOT-BI retry (bot_detection is off in the lab
 # anyway). Written out in full so the admin shows every value a lab session
-# ran with. labrecord.py enforces the same in code for a misconfigured lab
-# session ('warn' / 'exclude' read as 'record', the tick never renders).
+# ran with. The lab cap (triggers.py) enforces the same in code for a
+# misconfigured lab session (every level reads as 'record', the tick never
+# renders).
 LAB_RECORD = preset(
     RECORD_ALL,
     ai_notice=True,

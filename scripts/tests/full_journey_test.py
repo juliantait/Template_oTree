@@ -77,13 +77,13 @@ scripts/tests/aidetection2_browser_check.py.) OFF asserts the reverse: no
 ON BY DEFAULT, the hidden attestation, is present on the quiz and task Next
 buttons while they still read "Next".
 
-THE LAB IS RECORD-ONLY (aidetection/labrecord.py, Julian 2026-12-07: "in the
+THE LAB IS RECORD-ONLY (the lab cap in aidetection/triggers.py, Julian 2026-12-07: "in the
 lab everything is record only"). The lab profile now runs the tab monitor and
 the AI-detection recorders, invisibly. So the LAB journeys assert, in every
 mode: the page order is unchanged (no agreement page); no page carries a
 visible AI statement or tick; every page carries the hidden note, the `before`
 pages a socket and the record-only watcher, the monitored pages the tab
-monitor armed WITHOUT an agreement (TAB_MONITOR_ARMED) and record-only
+monitor running WITHOUT an agreement (unarmed, the tab trigger at 'record') and record-only
 (ejects false); and every recorder STORED data: three focus losses sent over
 the instructions page's real live socket land in tab_observed_count (flag
 'observed', nobody removed), the focus trace of every round (export), a page
@@ -138,7 +138,7 @@ AIDETECTION_FIELDS = dict(ai_agent_marker='warn', ai_notice=True,
                           ai_agent_marker_pre_agreement=True, ai_notice_tick=True,
                           page_trace=True, dotbi_retry=True, tab_record_only=True)
 BEFORE_PAGES = ('startpage', 'welcome', 'ConfirmProlificID', 'TabMonitorAgree', 'DotBiGate')
-# THE LAB (aidetection/labrecord.py): a misconfigured lab session must still
+# THE LAB (the lab cap, aidetection/triggers.py): a misconfigured lab session must still
 # record only. Markup a participant would SEE if any AI module showed itself:
 VISIBLE_AI = ('id="ai_notice_visible"', 'name="ai_agree"', 'id="tabmon-overlay"',
               'id="tabmon-modal"')
@@ -345,7 +345,8 @@ def journey(base, config, label, extra=None, dump_key=None):
         seen.append(name)
         if 'id="ai_notice_note"' in r.text:
             ai_note_pages.append(name)
-        if '"AGENT_MARKER"' in r.text:
+        _sr = js_vars_of(r.text).get('SCREENREC') or {}
+        if (_sr.get('trig') or {}).get('ai_marker'):
             ai_marker_pages.append(name)
         if name in BEFORE_PAGES and 'id="otree-live"' in r.text:
             live_before.append(name)
@@ -354,19 +355,23 @@ def journey(base, config, label, extra=None, dump_key=None):
             if any(v in r.text for v in VISIBLE_AI):
                 lab_visible_ai.append(name)
             jv = js_vars_of(r.text)
-            if (jv.get('AGENT_MARKER') or {}).get('mode'):
-                lab_marker_modes.add(jv['AGENT_MARKER']['mode'])
-            tm = jv.get('TAB_MONITOR_CONFIG')
+            sr = jv.get('SCREENREC') or {}
+            if ((sr.get('trig') or {}).get('ai_marker') or {}).get('level'):
+                lab_marker_modes.add(sr['trig']['ai_marker']['level'])
+            tm = (sr.get('trig') or {}).get('tab') or {}
+            # THE LAB SINCE 2026-12-07 (the screen recorder): the tab trigger
+            # runs on every monitored page UNARMED, at 'record', with no UI
             if name not in BEFORE_PAGES and name not in ('Results', 'Ended') and not (
-                    tm and tm.get('ejects') is False and jv.get('TAB_MONITOR_ARMED') is True):
+                    tm.get('level') == 'record' and tm.get('ui') is False):
                 lab_unarmed.append(name)
             if name == 'instructing' and focus_replies is None:
-                # three focus losses on the page's real socket, as tab_monitor.js
-                # sends them; and (misconfigured) two AI-panel showings
-                idx = (tm or {}).get('page_index')
+                # three hidden-tab departures past the threshold on the page's
+                # real socket, as screenrec.js sends them; and (misconfigured)
+                # two AI-panel showings
+                idx = sr.get('pi')
                 focus_replies = live_send(base, r.text, [
-                    {'type': 'focus_loss', 'event_id': f'journey-f{i}', 'count': i + 1,
-                     'timestamp': 1, 'page': '/x', 'page_index': idx}
+                    {'type': 'screenrec', 'pi': idx, 'load': sr.get('load'), 'seq': i + 1,
+                     'ev': [[5000 * (i + 1), 'D', f'journey-f{i}', 4000, 'h', i + 1]]}
                     for i in range(LAB_FOCUS_LOSSES)])
                 if misconfig:
                     marker_replies = live_send(base, r.text, [
@@ -425,12 +430,16 @@ def journey(base, config, label, extra=None, dump_key=None):
             check('name="ai_agree"' in r.text, 'AI DETECTION ON: the agreement page carries the required AI tick')
             overrides['ai_agree'] = 'True'
 
-        if 'name="focus_trace_departures"' in r.text:
-            # what focus_trace.js writes into the page's hidden inputs
-            focus_trace_pages.append(name)
-            overrides['focus_trace_departures'] = '1'
-            overrides['focus_trace_unfocused_ms'] = '1500'
         payload = build_payload(fp.inputs, overrides, answers, warn=False)
+        _sr = js_vars_of(r.text).get('SCREENREC') or {}
+        if _sr and 'name="slider_payoff_points"' in r.text:
+            # the task page: what screenrec.js's form channel adds at the
+            # submit (one 1.5 s window blur), from which the server derives
+            # the focus trace (2026-12-07; focus_trace.js is gone)
+            focus_trace_pages.append(name)
+            payload['screenrec_final'] = json.dumps({
+                'load': _sr.get('load'), 'pi': _sr.get('pi'), 'pg': _sr.get('pg'),
+                'b': [[1, [[0, 'L', {}], [100, 'B'], [1600, 'F'], [2000, 'X', 'submit']]]]})
         if recorders_on and trace_key:
             # what pagetrace.js's / pagewatch.js's form channels add at the
             # submit (hidden inputs the scripts create, so not parsed inputs)
@@ -591,7 +600,7 @@ def settings_cells():
 def lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_before,
                trace_keys, lab_visible_ai, lab_unarmed, lab_marker_modes, focus_replies,
                marker_replies, focus_trace_pages, rounds, misconfig, texts):
-    """THE LAB RULE on one finished lab journey (aidetection/labrecord.py)."""
+    """THE LAB RULE on one finished lab journey (the lab cap, aidetection/triggers.py)."""
     tag = 'LAB (misconfigured)' if misconfig else 'LAB'
     check('TabMonitorAgree' not in seen, f'{tag}: no agreement page in the lab')
     check(not lab_visible_ai, f'{tag}: no page carries a visible AI statement, tick, overlay '
@@ -604,11 +613,11 @@ def lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_be
           f'({live_before} of {before_met})')
     check(lab_marker_modes == {'record'},
           f"{tag}: the AI-panel watcher runs in 'record' on every page ({sorted(lab_marker_modes)})")
-    check(not lab_unarmed, f'{tag}: every monitored page arms the tab monitor without an '
-                           f'agreement, record-only (not on {lab_unarmed})')
+    check(not lab_unarmed, f'{tag}: every monitored page runs the tab trigger unarmed, '
+                           f'record-only, no UI (not on {lab_unarmed})')
     check(focus_replies is not None, f'{tag}: the focus losses went over the live socket')
     check(len(focus_trace_pages) == rounds,
-          f'{tag}: every round carries the focus trace inputs ({len(focus_trace_pages)} of {rounds})')
+          f'{tag}: every round\'s task page carries the screen recorder ({len(focus_trace_pages)} of {rounds})')
     names = ['tab_observed_count', 'tab_observed_log', 'tab_monitor_flag', 'tab_monitor_where',
              'tab_monitor_disqualified', 'tab_monitor_focus_loss_count', 'page_trace',
              'page_watch', 'agent_marker_log', 'agent_marker_count', 'agent_marker_disqualified',

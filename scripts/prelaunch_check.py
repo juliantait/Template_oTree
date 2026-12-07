@@ -38,7 +38,7 @@ _ROOT = REPO_ROOT
 sys.path.insert(0, _ROOT)
 
 import settings  # noqa: E402  (importing prints the banner)
-from aidetection import labrecord  # noqa: E402  (import-free: the lab rule, record-only)
+from aidetection import triggers  # noqa: E402  (its pure part is import-free: the lab cap)
 
 STATIC_DIR = os.path.join(_ROOT, '_static')
 MANIFEST = os.path.join(_ROOT, 'scripts', 'asset_manifest.json')
@@ -151,9 +151,10 @@ def lab_module_problems():
     only"): `quiz_comprehension_dq` may not be on; the tab monitor MAY be on
     (the lab profile turns it on) but may not ENFORCE, and no AI-detection
     module may warn, remove or show the AI tick. Those three are decided by
-    aidetection/labrecord.py IN CODE (a lab session is record-only whatever
-    its config says), so this check asks that module of every lab config and
-    fails only if the rule would not hold: it guards the rule, not the flags.
+    the trigger engine's lab cap IN CODE (aidetection/triggers.py; a lab
+    session is record-only whatever its config says), so this check asks that
+    module of every lab config and fails only if the rule would not hold: it
+    guards the rule, not the flags.
     Before 2026-12-07 the line was "tab_monitor may not be on".
 
     WHY NOTHING MAY ENFORCE IN A LAB SESSION (Julian, 2026-08-12). The reason is conceptual: in the lab a participant who does not
@@ -190,9 +191,9 @@ def lab_module_problems():
                  'False — the integrity modules may not enforce in the '
                  'lab: a disqualified participant skips bank details and '
                  'the payment summary and is stranded at the machine'))
-        for what in labrecord.enforcing_problems(eff):
+        for what in triggers.enforcing_problems(eff):
             problems.append(
-                (f"config {cfg['name']!r} lab rule (aidetection/labrecord.py)", what,
+                (f"config {cfg['name']!r} lab rule (aidetection/triggers.py)", what,
                  'record-only — in the lab every monitor records only and '
                  'is invisible: nothing may warn, remove or show a '
                  'participant anything (a removed lab participant skips bank '

@@ -2,7 +2,7 @@
 """AI DETECTION iteration 2, the browser half: real prodserver on a throwaway
 copy, real Chromium (the server half is scripts/tests/aidetection2_test.py).
 
-  1 PRE-AGREEMENT WATCH: on welcome (a `before` page) agentwatch.js runs in
+  1 PRE-AGREEMENT WATCH: on welcome (a `before` page) screenrec.js (was agentwatch.js) runs in
     record mode over the page's live socket; an injected Claude icon is
     logged 'pre_agreement', never counted, no overlay, nobody removed (the
     session is in EXCLUDE mode, so a counted showing would have removed).
@@ -92,8 +92,8 @@ def test_pre_agreement(browser, server):
     page.goto(f'{server.base}/InitializeParticipant/{code}')
     page.wait_for_load_state('networkidle')
     check(where(page)[1] == 'welcome', f'on welcome ({where(page)})')
-    check(page.evaluate('() => !!window.__agentwatch && window.__agentwatch.mode') == 'record',
-          'agentwatch.js runs in record mode on welcome')
+    check(page.evaluate('() => !!window.__screenrec && window.__screenrec.marker') == 'record',
+          'the screen recorder runs the marker trigger in record mode on welcome')
     page.evaluate(ADD_CLAUDE)
     got = lambda: pvars(server, sess, code, ['agent_marker_log']).get('agent_marker_log') or []  # noqa: E731
     check(wait(lambda: any(e.get('phase') == 'shown' for e in got())),

@@ -56,7 +56,9 @@
 
 <script src="{% static 'global/js/global.js' %}?v={{ C.STATIC_VERSION }}"></script>
 <script>
-    // Arm the tab monitor on agreement (see tab_monitor.js).
+    // Arm the tab monitor on agreement. The SERVER's stamp arms the tab trigger
+    // since 2026-12-07 (aidetection/triggers.tab_armed); this flag is kept one
+    // release for a page still open on the old cached tab_monitor.js.
     document.querySelector('input[type="submit"]').addEventListener('click', function () {
         try { sessionStorage.setItem('tabMonitorAgreed', '1'); } catch (e) {}
     });

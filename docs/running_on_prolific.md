@@ -279,6 +279,6 @@ this deploy?").
 | Study type, flags, codes, exit codes | `settings.py` |
 | Entry, consent, id confirmation, screen-out gate | `before/` |
 | Screen-out causes, exit codes, tab-monitor handler | `core/common.py` |
-| Tab-switch monitor (client) | `_static/global/js/tab_monitor.js` |
+| Tab-switch monitor (client) | `_static/aidetection/screenrec.js` (the screen recorder; server: `aidetection/triggers.py`) |
 | Endings and completion links | `outro/` |
 | Every exported column and its meaning | `docs/CODEBOOK.md` |

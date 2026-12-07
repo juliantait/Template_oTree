@@ -234,7 +234,9 @@ documented. See `settings.EXIT_CODES` and the docs/CODEBOOK.md exit-code table.
   participant for no benefit. Thresholds are config values; the client JS
   reads them via `js_vars` and shows no warnings in the record-only phase.
   **In the lab the whole monitor is record-only** (2026-12-07,
-  `aidetection/labrecord.py`): no arming page, no warnings, nobody removed.
+  the lab cap in `aidetection/triggers.py`): no arming page, no warnings, nobody removed.
+  Since 2026-12-07 only a HIDDEN tab is a violation (a visible-tab focus loss,
+  e.g. a side panel, is recorded by the side-panel trigger, record-only).
 - **quiz_comprehension_dq** — disqualify after `quiz_comprehension_max_failures` wrong quiz
   attempts, routing to the ending (`intro`). The online (Prolific) rule. **Not
   supported in the lab** (nor an enforcing `tab_monitor`; the pre-launch check fails on it).

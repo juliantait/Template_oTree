@@ -1,46 +1,39 @@
 #!/usr/bin/env python
-"""PASSIVE FOCUS TRACE — the net-new observer PRODUCES a record, and is
-independent of the tab monitor.
+"""PASSIVE FOCUS TRACE — derived from the SCREEN RECORDER's stream since
+2026-12-07 (aidetection/screenrec.focus_trace; focus_trace.js and its two
+hidden inputs are gone), still PRODUCES a record, still independent of the tab
+monitor.
 
 WHAT THIS PROVES, AND WHY EACH CHECK EARNS ITS PLACE
 ----------------------------------------------------
-The focus trace is client-side instrumentation, and CLAUDE.md's rule for that
-is blunt: *wiring can be verified, a silent refusal to run cannot — unless
-something asserts that observations actually ARRIVE.* So this file does not stop
-at "the page is configured to record": it drives the value all the way into the
-`main.Player` row (§2), and it drives the browser half in a real Chromium and
-reads the numbers it writes into the hidden inputs (§5). A test that only
-checked the hidden inputs are PRESENT would pass against a dead observer.
+Client-side instrumentation: *wiring can be verified, a silent refusal to run
+cannot — unless something asserts that observations actually ARRIVE.* So this
+drives the value all the way into the `main.Player` row (§2) and drives the
+browser half in a real Chromium (§5).
 
-  §1  WIRING, both directions. With telemetry_focus_trace ON the served task
-      page carries both hidden inputs AND focus_trace.js; with it OFF neither
-      appears — the module is a genuine no-op, not merely dormant.
-  §2  THE OBSERVATION ARRIVES. A POST of the task form with a positive count and
-      ms lands in main.Player.focus_trace_departures / _unfocused_ms, read back
-      from the database. This is the check the CLAUDE.md rule demands.
-  §3  NO-JS SUBMIT IS SAFE. The same form posted with the two fields EMPTY (a
-      participant whose JS never ran) still submits; the columns read back as
-      None via field_maybe_none, never a bare-null TypeError.
-  §4  INDEPENDENT OF THE TAB MONITOR. A participant with a positive trace has
-      ZERO tab-monitor violations and is not disqualified; firing a real
-      tab-monitor focus_loss leaves the focus_trace_* columns untouched; and the
-      two browser halves are different files, with focus_trace.js touching no
-      tab-monitor symbol, calling no liveSend and no preventDefault.
-  §5  THE exp_pilots CLAIMS, in a real browser (skipped if Chromium is absent).
-      Verified against the actual JS, not the docs: one departure counts once
-      however the browser reports it (blur AND visibilitychange dedupe via the
-      open-interval guard); a blur within 300 ms of a mousedown is ignored; the
-      unfocused ms include an interval STILL OPEN at submit; a clean page posts
-      0 / 0.0.
+  §1  WIRING. ON: the task page carries the recorder (SCREENREC + screenrec.js)
+      and NO focus-trace hidden inputs any more (the numbers are never posted).
+      OFF: the columns stay blank even though a stream arrives (the lab runs
+      the recorder for other triggers).
+  §2  THE OBSERVATION ARRIVES. The stream riding the task POST
+      (screenrec_final) becomes main.Player.focus_trace_departures /
+      _unfocused_ms, read back from the database, by the old rules.
+  §3  NO-JS SUBMIT IS SAFE. No stream: the task submits, both columns read
+      back None via field_maybe_none (exactly the old empty-hidden-input case).
+  §4  INDEPENDENT OF THE TAB MONITOR. A positive trace with ZERO tab-monitor
+      violations; a tab loss (old focus_loss, and a hidden-tab `D` event) does
+      not move the trace columns.
+  §5  THE exp_pilots CLAIMS, real Chromium, real screenrec.js, read in the
+      database after a real submit: blur + hidden = ONE departure; a separate
+      departure counts again; a blur right after a mousedown is ignored; an
+      interval still OPEN at submit is counted.
 
 RUN (boots oTree in-process against a throwaway DB and self-hosts uvicorn):
 
-    /home/dev/.venv-otree/bin/python scripts/tests/focus_trace_test.py
+    python scripts/tests/focus_trace_test.py
 
-For §5 the browser needs its system libraries — see
-docs/headless_chromium_recipe.md — run with LD_LIBRARY_PATH set. Without a
-browser §5 is SKIPPED (and said so, loudly), never silently passed. Exit 0 = all
-run checks passed.
+Without a browser §5 is SKIPPED (and said so, loudly), never silently passed.
+Exit 0 = all run checks passed.
 """
 import os
 import socket
@@ -88,15 +81,6 @@ import main  # noqa: E402
 from http_flow_test import FormParser, build_payload  # noqa: E402
 
 _failures = []
-
-
-def _strip_js_comments(src):
-    """Remove /* ... */ blocks and // ... line comments so a source-level
-    guarantee is asserted on CODE, not on the comments that describe it."""
-    import re
-    src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
-    src = re.sub(r'(?m)//.*$', '', src)
-    return src
 
 
 def check(cond, msg):
@@ -217,78 +201,72 @@ def post_game_form(base, s, resp, overrides):
     fp = FormParser()
     fp.feed(resp.text)
     payload = build_payload(fp.inputs, overrides, {}, warn=False)
+    # an input the page's JavaScript adds at submit (screenrec_final) is not
+    # in the served form: post it as the browser would
+    payload.update({k: v for k, v in overrides.items() if k not in payload})
     return s.post(resp.url, data=payload, allow_redirects=True)
 
 
 # ==========================================================================
-def http_checks(server):
-    JS_FILE = 'focus_trace.js'
-    IDS = ('id="focus_trace_departures"', 'id="focus_trace_unfocused_ms"')
+def _final(resp_html, events):
+    """The screenrec_final value a browser would post for this page."""
+    import json
+    import re
+    m = re.search(r'var js_vars = (\{.*?\});\s*</script>', resp_html, re.S)
+    sr = json.loads(m.group(1)).get('SCREENREC') if m else None
+    if not sr:
+        return None
+    return json.dumps({'load': sr['load'], 'pi': sr['pi'], 'pg': sr['pg'], 'b': [[1, events]]})
 
-    section('1. wiring — present with the flag ON, absent with it OFF (no-op)')
-    # prolific resolves telemetry_focus_trace = True (see settings profiles).
+
+STREAM = [[0, 'L', {}], [100, 'B'], [1334, 'F'],                 # 1234 ms, blur only
+          [2000, 'H'], [2010, 'B'], [3000, 'V'], [3005, 'F'],    # 1000 ms, ONE departure
+          [3200, 'B', 'g'], [3210, 'F'],                         # click guard: not one
+          [3500, 'X', 'submit']]
+
+
+def http_checks(server):
+    section('1. wiring — the recorder on the task page, no hidden inputs any more')
     sess_on = create_session('prolific', num_participants=2)
     code_on, s_on, resp_on = walk_to(server.base, sess_on, 'GameStart')
     html_on = resp_on.text
-    check(all(tok in html_on for tok in IDS),
-          'flag ON: the served task page carries BOTH focus-trace hidden inputs')
-    check(JS_FILE in html_on,
-          'flag ON: the served task page ships focus_trace.js')
+    check('"SCREENREC"' in html_on and 'aidetection/screenrec.js' in html_on,
+          'flag ON: the task page carries the screen recorder (SCREENREC + screenrec.js)')
+    check('focus_trace_departures' not in html_on and 'focus_trace.js' not in html_on,
+          'flag ON: no focus-trace hidden inputs and no focus_trace.js (derived on the server now)')
+    check('slider_payoff_points' in html_on, 'the page is the real task page (it carries the slider)')
 
-    # The flag OFF, explicitly: the lab profile resolved it False until
-    # 2026-12-07, when the lab went record-only with the focus trace ON
-    # (aidetection/labrecord.py). The OFF direction is what is under test.
     sess_off = create_session('lab', num_participants=2,
                               modified_session_config_fields={'telemetry_focus_trace': False})
-    _, _, resp_off = walk_to(server.base, sess_off, 'GameStart')
-    html_off = resp_off.text
-    check(not any(tok in html_off for tok in IDS),
-          'flag OFF: NEITHER hidden input is rendered (a genuine no-op)…')
-    check(JS_FILE not in html_off,
-          '…and focus_trace.js is not shipped at all')
-    # Positive control: the page itself DID render (so the absence above is a
-    # real absence on a real page, not an assertion against a blank/error page).
-    check('slider_payoff_points' in html_off,
-          'the flag-OFF page is the real task page — it carries the slider '
-          '(absence asserted against presence, per writing_tests.md)')
+    code_off, s_off, resp_off = walk_to(server.base, sess_off, 'GameStart')
+    check('"SCREENREC"' in resp_off.text,
+          'flag OFF in the lab: the recorder still runs there (for the other triggers)…')
+    post_game_form(server.base, s_off, resp_off, {'screenrec_final': _final(resp_off.text, STREAM)})
+    row_off = main_player(code_off)
+    check(row_off['departures'] is None and row_off['unfocused_ms'] is None,
+          f'…but the focus-trace columns stay blank with the flag OFF ({row_off["departures"]})')
 
-    section('2. THE OBSERVATION ARRIVES — a positive trace reaches main.Player')
-    # A browser fills these hidden inputs from focus_trace.js; here we post the
-    # values a browser WOULD post and require them in the database.
-    post_game_form(server.base, s_on, resp_on,
-                   {'focus_trace_departures': '3',
-                    'focus_trace_unfocused_ms': '1234.5'})
+    section('2. THE OBSERVATION ARRIVES — the stream on the POST reaches main.Player')
+    post_game_form(server.base, s_on, resp_on, {'screenrec_final': _final(html_on, STREAM)})
     row = main_player(code_on)
-    check(row['departures'] == 3,
-          f'focus_trace_departures reached the Player row (={row["departures"]})')
-    check(abs((row['unfocused_ms'] or 0) - 1234.5) < 1e-6,
-          f'focus_trace_unfocused_ms reached the Player row (={row["unfocused_ms"]})')
+    check(row['departures'] == 2,
+          f'focus_trace_departures = 2 (blur; hidden+blur once; the guarded blur not) (={row["departures"]})')
+    check(abs((row['unfocused_ms'] or 0) - 2234.0) < 1e-6,
+          f'focus_trace_unfocused_ms = 1234 + 1000 (={row["unfocused_ms"]})')
 
-    section('3. no-JS submit is safe — empty fields, no 500, read back as None')
+    section('3. no-JS submit is safe — no stream, no 500, read back as None')
     sess_njs = create_session('prolific', num_participants=2)
     code_njs, s_njs, resp_njs = walk_to(server.base, sess_njs, 'GameStart')
-    r_after = post_game_form(server.base, s_njs, resp_njs,
-                             {'focus_trace_departures': '',
-                              'focus_trace_unfocused_ms': ''})
-    check(r_after.status_code < 500,
-          f'the empty-field task submit did not 500 (HTTP {r_after.status_code})')
-    check(page_of(r_after.url) != 'GameStart',
-          'the participant advanced past the task page on a no-JS submit')
+    r_after = post_game_form(server.base, s_njs, resp_njs, {})
+    check(r_after.status_code < 500, f'the no-JS task submit did not 500 (HTTP {r_after.status_code})')
+    check(page_of(r_after.url) != 'GameStart', 'the participant advanced past the task page')
     row_njs = main_player(code_njs)
     check(row_njs['departures'] is None and row_njs['unfocused_ms'] is None,
-          'both columns read back as None via field_maybe_none — a bare read '
-          'would have been the TypeError this template hunts')
+          'both columns read back as None via field_maybe_none')
 
     section('4. independent of the tab monitor')
-    # (a) the §2 participant: a positive trace, but the tab monitor counted
-    #     nothing and did not disqualify — the trace is measurement, not
-    #     enforcement, and posting it touched no tab-monitor variable.
     check((row['tab_task'] or 0) == 0 and not row['tab_dq'],
-          'a participant with a positive focus trace has ZERO tab-monitor '
-          'violations and is not disqualified (positive trace, zero violations)')
-
-    # (b) the reverse: firing a REAL tab-monitor focus_loss must not write the
-    #     focus_trace_* columns. The monitor and the trace never cross-write.
+          'a participant with a positive focus trace has ZERO tab-monitor violations')
     s = DBSession()
     try:
         p = s.query(Participant).filter_by(code=code_on).one()
@@ -299,63 +277,17 @@ def http_checks(server):
         main.GameStart.live_method(pl, {'type': 'focus_loss', 'event_id': 'ft1'})
         s.commit()
         tab_now = p.vars.get('tab_monitor_focus_loss_count')
-        # Re-read the trace columns straight from the row.
         ft_dep = pl.field_maybe_none('focus_trace_departures')
         ft_ms = pl.field_maybe_none('focus_trace_unfocused_ms')
     finally:
         s.close()
-    check(tab_now == 1,
-          f'the tab monitor counted its own focus_loss (tab count={tab_now})…')
-    check(ft_dep == 3 and abs((ft_ms or 0) - 1234.5) < 1e-6,
-          '…and the focus_trace_* columns are UNCHANGED by it (3 / 1234.5) — '
-          'the two observers never cross-write')
-
-    # (c) source-level separate-observer guarantees. Asserted on the CODE, not
-    #     the prose: focus_trace.js's own comments DESCRIBE what it must not do
-    #     ("never calls liveSend", "references no tab-monitor variable"), so a
-    #     raw substring scan would flag the file for documenting its own
-    #     guarantee. Strip comments first — the guarantee is about behaviour.
-    ft_path = os.path.join(REPO_ROOT, '_static', 'global', 'js', 'focus_trace.js')
-    tabmon_path = os.path.join(REPO_ROOT, '_static', 'global', 'js',
-                               'tab_monitor.js')
-    with open(ft_path) as fh:
-        js = fh.read()
-    code = _strip_js_comments(js).lower()
-    check(os.path.exists(tabmon_path)
-          and os.path.abspath(tabmon_path) != os.path.abspath(ft_path),
-          'focus_trace.js and tab_monitor.js are DIFFERENT files')
-    check('livesend' not in code,
-          'focus_trace.js CODE never calls liveSend (no server channel of its own)')
-    check('preventdefault' not in code,
-          'focus_trace.js CODE never calls preventDefault (cannot block navigation)')
-    check('tabmon' not in code and 'tab_monitor' not in code,
-          'focus_trace.js CODE references NO tab-monitor symbol')
-    # Presence, so the absence checks above are about a real, working observer.
-    check('addeventlistener' in code and 'focus_trace_departures' in code
-          and 'focus_trace_unfocused_ms' in code,
-          'focus_trace.js is its own observer: adds its own listeners and '
-          'writes its own two hidden inputs')
-
-
-# ==========================================================================
-# §5 — the exp_pilots CLAIMS, verified in a real browser against the real JS.
-# Synthetic dispatchEvent fires addEventListener handlers regardless of the
-# window's real focus, so headless Chromium (which can never truly blur) is fine
-# here — we are exercising the LISTENERS, not the OS focus state.
-# ==========================================================================
-BROWSER_HARNESS = r"""
-() => {
-    // Reset the trace to a known state by reloading is heavy; instead we read
-    // the live hidden inputs the on-page script maintains.
-    const dep = () => Number(document.getElementById('focus_trace_departures').value);
-    const ms = () => Number(document.getElementById('focus_trace_unfocused_ms').value);
-    return {dep: dep(), ms: ms()};
-}
-"""
+    check(tab_now == 1, f'the tab monitor counted its own (old) focus_loss (tab count={tab_now})…')
+    check(ft_dep == 2 and abs((ft_ms or 0) - 2234.0) < 1e-6,
+          '…and the focus_trace_* columns are UNCHANGED by it — the two never cross-write')
 
 
 def browser_checks(server):
-    section('5. the exp_pilots claims — real Chromium, real focus_trace.js')
+    section('5. the exp_pilots claims — real Chromium, real screenrec.js, real submit')
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
@@ -374,92 +306,52 @@ def browser_checks(server):
             print(f'  [skip] Chromium will not launch ({e}); §5 not run — see '
                   f'docs/headless_chromium_recipe.md')
             return False
-
-        # A fresh prolific participant on the real served task page.
         sess = create_session('prolific', num_participants=2)
         code, _, resp = walk_to(server.base, sess, 'GameStart')
         page = browser.new_page()
         page.goto(str(resp.url), wait_until='load')
-        # focus_trace.js overrides document.hidden reads via the Page Visibility
-        # API; to drive visibilitychange we install a controllable getter.
-        page.evaluate("""() => {
-            window.__hidden = false;
-            Object.defineProperty(document, 'hidden',
-                {configurable: true, get: () => window.__hidden});
-        }""")
-        # focus_trace.js's mousedown grace compares performance.now() against
-        # lastMouseDown, which INITIALISES to 0. A blur fired within 300 ms of
-        # navigation start therefore falls inside the grace of that initial 0 and
-        # is (correctly) ignored — an artefact of testing faster than any real
-        # participant, who blurs long after load. Wait past the window first so
-        # §5 measures the steady-state behaviour, not the first-300 ms edge.
+        page.evaluate("""() => { window.__hidden = false;
+            Object.defineProperty(document, 'hidden', {configurable: true, get: () => window.__hidden}); }""")
         page.wait_for_timeout(400)
 
-        def dep():
-            return page.evaluate(
-                "() => Number(document.getElementById('focus_trace_departures').value)")
-
-        def ms():
-            return page.evaluate(
-                "() => Number(document.getElementById('focus_trace_unfocused_ms').value)")
-
         def fire(target, type_):
-            page.evaluate(
-                "([t, e]) => (t === 'win' ? window : document)"
-                ".dispatchEvent(new Event(e))", [target, type_])
+            page.evaluate("([t, e]) => (t === 'win' ? window : document).dispatchEvent(new Event(e))",
+                          [target, type_])
 
         def set_hidden(v):
             page.evaluate("(v) => { window.__hidden = v; }", v)
 
-        # A clean page posts 0 / 0.0 (write() ran on load).
-        check(dep() == 0 and ms() == 0.0,
-              f'a page with no focus loss reads 0 / 0.0 (dep={dep()}, ms={ms()})')
-
-        # ── Claim: one DEPARTURE counts once however the browser reports it. A
-        #    tab switch fires blur AND visibilitychange; the open-interval guard
-        #    makes the pair count once. ──
-        fire('win', 'blur')
-        after_blur = dep()
+        check(page.evaluate('() => !!window.__screenrec'), 'screenrec.js runs on the served task page')
+        fire('win', 'blur')                 # one departure reported twice
         set_hidden(True)
-        fire('doc', 'visibilitychange')   # same departure, still open
-        after_pair = dep()
-        check(after_blur == 1 and after_pair == 1,
-              f'blur THEN visibilitychange-hidden = ONE departure '
-              f'(after blur={after_blur}, after pair={after_pair})')
-        # Come back.
+        fire('doc', 'visibilitychange')
+        time.sleep(0.2)
         set_hidden(False)
         fire('doc', 'visibilitychange')
         fire('win', 'focus')
-        # A genuinely separate departure counts again.
-        set_hidden(True)
+        set_hidden(True)                    # a separate departure
         fire('doc', 'visibilitychange')
-        check(dep() == 2,
-              f'a second, separate departure increments the count (={dep()})')
+        time.sleep(0.1)
         set_hidden(False)
         fire('doc', 'visibilitychange')
         fire('win', 'focus')
-
-        # ── Claim: a blur within 300 ms of an in-page mousedown is IGNORED. ──
-        before = dep()
-        fire('doc', 'mousedown')
-        fire('win', 'blur')       # immediately after — inside the grace window
-        check(dep() == before,
-              f'a blur right after a mousedown is ignored (grace window kept '
-              f'the count at {before})')
-
-        # ── Claim: the unfocused ms INCLUDE an interval still open at submit. ──
-        set_hidden(True)
-        fire('doc', 'visibilitychange')   # open an interval and leave it open
-        time.sleep(0.25)
-        # capture WITHOUT coming back — the exposed snapshot the task page can
-        # call, which must fold the still-open interval into the total.
-        page.evaluate("() => window.captureFocusTrace && window.captureFocusTrace()")
-        open_ms = ms()
-        check(open_ms >= 150,
-              f'an interval still OPEN at snapshot is counted in unfocused_ms '
-              f'(={open_ms:.0f} ms after ~250 ms away)')
-        set_hidden(False)
+        page.evaluate("() => document.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
+        fire('win', 'blur')                 # inside the click guard
+        fire('win', 'focus')
+        time.sleep(0.4)
+        set_hidden(True)                    # an interval left OPEN at submit
         fire('doc', 'visibilitychange')
+        time.sleep(0.3)
+        page.evaluate("""() => { const s = document.querySelector('input[name=slider_payoff_points]');
+            if (s) { s.value = '50'; } }""")
+        with page.expect_navigation(timeout=30000):
+            page.evaluate("() => document.getElementById('form').requestSubmit()")
+        row = main_player(code)
+        check(row['departures'] == 3,
+              f'blur+hidden = ONE, a separate one counts, the guarded blur does not, the open one at '
+              f'submit does: 3 departures (={row["departures"]})')
+        check((row['unfocused_ms'] or 0) >= 550,
+              f'the unfocused ms include the interval still OPEN at submit (={row["unfocused_ms"]})')
         return True
     finally:
         if browser is not None:

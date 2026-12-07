@@ -1304,7 +1304,13 @@ def extra_set(participant, key, value):
 #
 # The page wiring that binds these — monitored BY DEFAULT for every page after
 # the agreement screen — lives in participant_tab_monitor.py (MonitoredPage /
-# OutroMonitoredPage); the client half is _static/global/js/tab_monitor.js.
+# OutroMonitoredPage); the client half is the screen recorder
+# (_static/aidetection/screenrec.js, since 2026-12-07; it replaced
+# tab_monitor.js). WHAT COUNTS CHANGED ON 2026-12-07 (Julian): only a HIDDEN
+# tab past the threshold is a violation; a focus loss with the tab still
+# visible (a side panel, a second screen) feeds the record-only side-panel
+# trigger instead (aidetection/triggers.py,
+# .claude/decisions/screening_and_integrity.md).
 
 # --------------------------------------------------------------------------
 # THE READER-FACING TAB-MONITOR FLAG
@@ -1341,261 +1347,60 @@ def extra_set(participant, key, value):
 # time somebody added a fourth site.
 # --------------------------------------------------------------------------
 
-# Ordered least-to-most severe. The order IS the semantics — `max()` over this
-# tuple is what "most severe wins" means, so do not reorder it for tidiness.
-TAB_MONITOR_FLAG_ORDER = ('', 'observed', 'warned', 'disqualified')
+# THE COUNTING CORE MOVED (2026-12-07, screen recorder): it lives in
+# aidetection/triggers.py now (the tab trigger, `apply_tab_loss`), fed by the
+# screen recorder's stream (aidetection/screenrec.py, browser half
+# _static/aidetection/screenrec.js; tab_monitor.js is gone). What it writes is
+# unchanged, column for column: scripts/tests/screenrec_legacy_equivalence_test.py
+# holds the old core frozen and compares. The names below stay, so every
+# caller (dashboard, exports, tests, the monitored page bases) is untouched;
+# each is a one-line delegation.
+from aidetection import triggers as _tab_triggers  # noqa: E402
+
+TAB_MONITOR_FLAG_ORDER = _tab_triggers.TAB_MONITOR_FLAG_ORDER
 
 
 def derive_tab_monitor_flag(pvars) -> str:
-    """The single derivation. `pvars` is a participant.vars-like mapping.
-
-    Pure and read-only so it can be applied to a live participant, an exported
-    row, or a test fixture without special-casing any of them.
-    """
-    if pvars.get('tab_monitor_disqualified'):
-        return 'disqualified'
-    if int(pvars.get('tab_monitor_focus_loss_count') or 0) > 0:
-        # Under the threshold: crossing it sets tab_monitor_disqualified above, so
-        # reaching here means enforcing-phase violations that did NOT eject.
-        return 'warned'
-    if (int(pvars.get('tab_monitor_focus_loss_count_outro') or 0) > 0
-            or aidetection_hooks.tab_observed(pvars)):   # tab_record_only observations (aidetection/tabrecord.py)
-        return 'observed'
-    return ''
+    """The reader-facing verdict ('' | observed | warned | disqualified), pure:
+    aidetection/triggers.derive_tab_monitor_flag."""
+    return _tab_triggers.derive_tab_monitor_flag(pvars)
 
 
 def derive_tab_monitor_where(pvars, monitored=True) -> str:
-    """WHERE the observations happened — the companion the flag is useless
-    without.
-
-    'observed' means "treat those answers with suspicion", which is not
-    actionable until the reader knows WHICH answers. This says which region of
-    the study the observations came from.
-
-    IT NAMES THE PAGES when they are known: `questionnaire: Demographics,
-    Feedback`. That is the point of recording `tab_monitor_focus_events` — 'questionnaire'
-    alone spans Results, Demographics, Feedback and Ended, so it could not tell
-    a reader whether to distrust the demographics answers or the feedback typed
-    on the page after them.
-
-    THE REGION WORD STAYS THE PREFIX, deliberately. Values were region-only
-    before `tab_monitor_focus_events` existed, and a participant recorded then still has no
-    page list — so `startswith('questionnaire')` keeps working across the
-    change, and an old row degrades to the old value instead of becoming
-    unreadable.
-
-    `monitored=False` (the session's tab_monitor flag is off) is reported here
-    rather than in the flag itself: the flag's empty value would otherwise mean
-    both "watched and clean" and "never watched", which are different facts
-    about a participant — every lab session is the latter.
-    """
-    if not monitored:
-        return 'not-monitored'
-    task = (int(pvars.get('tab_monitor_focus_loss_count') or 0) > 0
-            or aidetection_hooks.tab_observed(pvars))   # tab_record_only observations happened on task pages
-    outro = int(pvars.get('tab_monitor_focus_loss_count_outro') or 0) > 0
-    if task and outro:
-        region = 'task+questionnaire'
-    elif task:
-        region = 'task'
-    elif outro:
-        region = 'questionnaire'
-    else:
-        return ''
-
-    # Distinct page names, in the order they were first seen — reading order is
-    # what a reader wants ("distracted on Demographics, then again on
-    # Feedback"), not alphabetical. Silently absent for a participant recorded
-    # before tab_monitor_focus_events existed, which is why the region word stands alone.
-    seen, pages = set(), []
-    for event in [*(pvars.get('tab_monitor_focus_events') or []),
-                  *(pvars.get('tab_observed_log') or [])]:   # + tab_record_only pages (aidetection/tabrecord.py)
-        page = (event or {}).get('page')
-        if page and page not in seen:
-            seen.add(page)
-            pages.append(page)
-    if not pages:
-        return region
-    return f"{region}: {', '.join(pages)}"
+    """WHERE the observations happened ('task: GameStart', ...), pure:
+    aidetection/triggers.derive_tab_monitor_where."""
+    return _tab_triggers.derive_tab_monitor_where(pvars, monitored=monitored)
 
 
 def refresh_tab_monitor_flag(participant, monitored=True) -> None:
     """Recompute both reader-facing columns from the raw counters."""
-    participant.tab_monitor_flag = derive_tab_monitor_flag(participant.vars)
-    participant.tab_monitor_where = derive_tab_monitor_where(
-        participant.vars, monitored=monitored)
-
-
-def _record_focus_event(player, region):
-    """Append the per-event detail behind the counters. Never raises.
-
-    THE PAGE COMES FROM THE SERVER, NOT THE CLIENT. `tab_monitor.js` sends
-    `page: window.location.pathname` with every event and this deliberately
-    ignores it: the client half of the monitor is the half a participant can
-    edit, and a field an analyst trusts must not be attacker-controlled.
-    `participant._current_page_name` is oTree's own record of where the
-    participant is (otree/models/participant.py:77) and is authoritative.
-
-    Wrapped defensively because instrumentation must never break a page — a
-    focus event that cannot be described in detail must still be COUNTED, and
-    the counters are written by the caller before this runs.
-    """
-    try:
-        page = getattr(player.participant, '_current_page_name', None) or ''
-        events = list(player.participant.vars.get('tab_monitor_focus_events') or [])
-        events.append(dict(page=page, region=region, ts=int(time.time())))
-        player.participant.tab_monitor_focus_events = events
-    except Exception:
-        pass
-
-
-def _note_missed_events(player, data):
-    """Retrospective drop detection: did events fail to reach us EARLIER?
-
-    The client sends its own running total (`count`) with every event and the
-    counting core has always ignored it. Comparing it to ours turns a silent
-    client-side drop into something visible — the participant whose websocket
-    was down for two events, then came back.
-
-    TWO DISTINCTIONS THIS MUST NOT COLLAPSE (the rule this codebase keeps
-    breaking; both were named before this was written):
-
-    1. A client count LOWER than ours IS NOT A DROP. It is a cleared
-       sessionStorage, a reused browser, a second tab, or a replay — the client
-       counter restarts at 0 while ours does not. Recording that as a loss would
-       invent missing data out of an ordinary browser event, so only a STRICTLY
-       GREATER client count is evidence of anything.
-
-    2. The gap is EVIDENCE OF A DROP, NOT A COUNT OF DROPPED EVENTS. Client 4
-       against our 2 means AT LEAST two were lost — there may have been more
-       that the client itself never counted. Hence the field name
-       `tab_monitor_focus_losses_missed_at_least`, and hence `max()` rather than `+=`:
-       summing successive observations of the same gap would multiply one drop
-       into many.
-    """
-    try:
-        client_count = data.get('count')
-        if not isinstance(client_count, int) or isinstance(client_count, bool):
-            return                                   # unusable -> say nothing
-        server_total = (int(player.participant.vars.get('tab_monitor_focus_loss_count') or 0)
-                        + int(player.participant.vars.get('tab_monitor_focus_loss_count_outro') or 0))
-        gap = client_count - server_total
-        if gap <= 0:
-            return                                   # distinction 1
-        previous = int(player.participant.vars.get(
-            'tab_monitor_focus_losses_missed_at_least') or 0)
-        player.participant.tab_monitor_focus_losses_missed_at_least = max(previous, gap)
-    except Exception:
-        pass
-
-
-def _apply_focus_loss(player, data, ejects):
-    """The one counting core. `ejects` picks the phase's consequence."""
-    # NB the local name is `config`, not `cfg`: `cfg` is this module's safe
-    # session-config accessor and shadowing it here would hide it.
-    config = player.session.config
-    if not config.get('tab_monitor'):
-        return
-    if not isinstance(data, dict) or data.get('type') != 'focus_loss':
-        return
-    event_id = data.get('event_id')
-    seen = player.participant.vars.get('tab_monitor_focus_event_ids') or []
-    if event_id in seen:
-        return  # dedup: count each real loss once
-    seen.append(event_id)
-    player.participant.tab_monitor_focus_event_ids = seen
-    if ejects and aidetection_hooks.tab_record_only(player):
-        return aidetection_hooks.tab_observe(player, data)   # tab_record_only: recorded in its own fields, never removes
-    if not ejects:
-        # OUTRO: record in the outro's OWN column and stop. Deliberately not
-        # the same counter — see the phase note above: the ejecting count must
-        # stay readable as "how close to disqualification", and this must not
-        # push it over a threshold that no longer applies.
-        count = (player.participant.vars.get('tab_monitor_focus_loss_count_outro') or 0) + 1
-        player.participant.tab_monitor_focus_loss_count_outro = count
-        # Detail and drop-detection AFTER the counter, so a participant is
-        # counted even if either of them cannot describe the event. Both use the
-        # same region vocabulary as tab_monitor_where.
-        _record_focus_event(player, 'questionnaire')
-        _note_missed_events(player, data)
-        # Reader-facing columns follow the counters they are derived from, from
-        # inside the ONE place that changes them.
-        refresh_tab_monitor_flag(player.participant)
-        return
-    count = (player.participant.vars.get('tab_monitor_focus_loss_count') or 0) + 1
-    player.participant.tab_monitor_focus_loss_count = count
-    _record_focus_event(player, 'task')
-    _note_missed_events(player, data)
-    max_violations = int(cfg(config, 'tab_monitor_max_violations'))
-    if count >= max_violations:
-        player.participant.tab_monitor_disqualified = True
-        set_exit_code(player.participant, EXIT_CODES['tab_monitor'])
-        refresh_tab_monitor_flag(player.participant)
-        return {player.id_in_group: dict(action='disqualified')}
-    refresh_tab_monitor_flag(player.participant)
+    _tab_triggers.refresh_tab_monitor_flag(participant, monitored=monitored)
 
 
 def focus_live_method(player, data):
-    """Server-authoritative tab-switch handler for the EJECTING phases
-    (intro + main — bound by participant_tab_monitor.MonitoredPage).
-
-    Counts each real focus-loss once (deduped by client-supplied event_id) and
-    disqualifies at the configured threshold, broadcasting {action:'disqualified'}
-    to that player so the client reloads onto the ending. No-op unless the
-    tab_monitor flag is on. See settings + _static/global/js/tab_monitor.js.
-    """
-    return _apply_focus_loss(player, data, ejects=True)
+    """The EJECTING phases' handler for the OLD reserved 'focus_loss' message
+    (an open page still running the cached tab_monitor.js; one release). The
+    screen recorder's own messages reach the trigger engine through the
+    shared live channel before this (core/livechannel.py)."""
+    return _tab_triggers.legacy_focus_loss(player, data, ejects=True)
 
 
 def focus_live_method_outro(player, data):
-    """The OUTRO's handler (bound by participant_tab_monitor.OutroMonitoredPage):
-    the same counting, RECORDED ONLY — it never disqualifies, never touches the
-    exit code, and never broadcasts (Julian, 2026-08-13; the full why is the phase
-    note above). Violations land in `tab_monitor_focus_loss_count_outro`, a separate
-    column, so the export can tell post-task violations from the ones that
-    counted toward ejection.
-    """
-    return _apply_focus_loss(player, data, ejects=False)
-
-
-def _monitor_js_vars(player, ejects):
-    """Client thresholds for tab_monitor.js, or {} when the module is off.
-
-    Empty-when-off matches the device-capture pattern (`welcome.js_vars`):
-    config is sent only when the script that reads it is meant to run. The
-    client REQUIRES this config and refuses to start without it — there is
-    deliberately no defaults fallback in the JS any more, because a fallback
-    is a second copy of settings.SESSION_CONFIG_DEFAULTS that drifts.
-
-    `ejects` tells the client which phase it is in: in the record-only outro
-    phase it counts and reports but shows NO overlay and NO warning modal —
-    the modal's copy ("will end your participation") would be a lie there.
-    """
-    config = player.session.config
-    if not config.get('tab_monitor'):
-        return {}
-    from core import livechannel
-    return dict(TAB_MONITOR_CONFIG=dict(
-        max_violations=int(cfg(config, 'tab_monitor_max_violations')),
-        threshold_ms=int(cfg(config, 'tab_monitor_threshold_ms')),
-        overlay_delay_ms=int(cfg(config, 'tab_monitor_overlay_delay_ms')),
-        ejects=bool(ejects),
-        # The page index this page is rendered at. tab_monitor.js sends it back
-        # with every focus loss, so a report from a STALE tab (another index)
-        # is told apart and not counted (participant_tab_monitor.drop_stale).
-        # None when unreadable: the client then sends none, and none = counted.
-        page_index=livechannel.current_index(player),
-    ))
+    """The OUTRO's handler for the old 'focus_loss' message: recorded only,
+    never removes (the phase asymmetry above)."""
+    return _tab_triggers.legacy_focus_loss(player, data, ejects=False)
 
 
 def monitor_js_vars(player):
-    """js_vars for the EJECTING phases
-    (bound by participant_tab_monitor.MonitoredPage)."""
-    return {**_monitor_js_vars(player, ejects=not aidetection_hooks.tab_record_only(player)),  # tab_record_only: no overlay
-            **aidetection_hooks.js_vars(player, ejects=True)}
+    """js_vars for the EJECTING phases (bound by
+    participant_tab_monitor.MonitoredPage): the screen recorder's config
+    (SCREENREC: page index, load id, threshold, what the tab and marker
+    triggers may show here) and the other aidetection pieces. {} when nothing
+    runs. A page with its own js_vars must SPREAD this."""
+    return aidetection_hooks.js_vars(player, ejects=True)
 
 
 def monitor_js_vars_outro(player):
     """js_vars for the record-only OUTRO phase
     (bound by participant_tab_monitor.OutroMonitoredPage)."""
-    return {**_monitor_js_vars(player, ejects=False), **aidetection_hooks.js_vars(player, ejects=False)}
+    return aidetection_hooks.js_vars(player, ejects=False)

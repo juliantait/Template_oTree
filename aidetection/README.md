@@ -13,15 +13,26 @@ cannot vary columns per session.
 
 **THE LAB IS RECORD-ONLY (2026-12-07, Julian: "in the lab everything is record
 only").** The lab profile switches the recorders ON, invisibly, and the rule
-is enforced in code (`labrecord.py`): see "The lab" below. "Off by default"
-above describes the shipped defaults and the Prolific profile.
+is enforced in code (the trigger engine's lab cap, `triggers.py`): see "The
+lab" below. "Off by default" above describes the shipped defaults and the
+Prolific profile.
+
+**ITERATION 3 (2026-12-07): THE SCREEN RECORDER.** The tab monitor, the focus
+trace and the AI-panel marker watch are one script, one event stream and one
+trigger engine here (`screenrec.py`, `triggers.py`,
+`_static/aidetection/screenrec.js`); `tab_monitor.js`, `focus_trace.js`,
+`agentwatch.js`, `tabrecord.py` and `labrecord.py` are gone. It is ON in both
+recruitment profiles (`screen_recorder`). See "The screen recorder" below.
 
 - Evidence per signal (what it catches, per agent family, how often it fires on a
   human): Experts `AI_in_Research/ai_agent_detection/report_agents_detection_2026-12-01.md`,
   appendix "what we can measure and flag".
 - Fields and exit code: `docs/CODEBOOK.md`, "AI detection". Why it is built this
   way: `.claude/decisions/screening_and_integrity.md` (2026-12-06, 2026-12-07).
-- Tests: `scripts/tests/aidetection_test.py`, `aidetection2_test.py` and
+- Tests: `scripts/tests/screenrec_legacy_equivalence_test.py`,
+  `screenrec_trigger_test.py`, `screenrec_stream_test.py` (in-process),
+  `screenrec_browser_check.py` (Chromium), `focus_trace_test.py`,
+  `scripts/tests/aidetection_test.py`, `aidetection2_test.py` and
   `aidetection_lab_test.py` (in-process, real sockets),
   `scripts/tests/agentmarker_browser_check.py`, `aidetection2_browser_check.py`
   and `aidetection_lab_browser_check.py` (Chromium), and
@@ -46,7 +57,9 @@ dict(name='prolific_ai_test', display_name='Prolific: our AI agents',
 
 Presets: `RECORD_ALL` (marker watch 'record' incl. the `before` pages, page
 watch, page trace; nobody removed, nothing an agent can read), `AGENT_TEST`
-(RECORD_ALL + marker 'warn', AI notice with the required tick, self-report),
+(RECORD_ALL + marker 'warn', AI notice with the required tick, self-report;
+since 2026-12-07 'warn' warns and NEVER removes, so an agent run is not cut
+short: use 'remove' to test removal),
 `LAB_RECORD` (the lab profile's keys: RECORD_ALL + the hidden AI note + hidden
 attestation, tick / self-report / DOT-BI retry explicitly off).
 `tab_record_only`, `dotbi_retry` and the decoy split stay explicit choices.
@@ -59,7 +72,8 @@ page sequences at boot (`check_page_subsets`, called from settings.py).
 
 | module | keys (default) | enforces? | where |
 |---|---|---|---|
-| AI-panel markers (`agentmarker.py`, `_static/aidetection/agentwatch.js`) | `ai_agent_marker` ('off' / 'record' / 'warn' / 'exclude'), `ai_agent_marker_max_warnings` (2), `ai_agent_marker_pages` ({'except': Ended, NeutralReturn, Results}), `ai_agent_marker_pre_agreement` (False) | warn / exclude: yes, exit **-9** | every monitored page (intro, main, outro); outro record-only; with pre-agreement on also every `before` page, record-only |
+| The screen recorder + its triggers (`screenrec.py`, `triggers.py`, `_static/aidetection/screenrec.js`) | `screen_recorder` (False; **True in both profiles**), `trigger_tab` (None = follow `tab_monitor` / `tab_record_only`); the tab monitor's own `tab_monitor*` keys | tab trigger at remove: exit **-3**; the recorder itself never | every page (live socket, the page's POST, beacon) |
+| AI-panel markers (`agentmarker.py`: the `ai_marker` trigger; browser half in `screenrec.js`) | `ai_agent_marker` ('off' / 'record' / 'warn' / 'remove'; 'exclude' = remove max 1), `ai_agent_marker_max_warnings` (2), `ai_agent_marker_pages` ({'except': Ended, NeutralReturn, Results}), `ai_agent_marker_pre_agreement` (False: only decides whether the `before` pages open a live socket for it) | remove / exclude: yes, exit **-9** (warn never) | every monitored page (intro, main, outro); outro record-only; every `before` page record-only (unarmed) |
 | AI notice (`html/assets.html`, `html/ai_notice_line.html`) | `ai_notice` (False), `ai_notice_mode` ('forbid'; 'allow' is a tester switch), `ai_notice_verify_url` (''), `ai_notice_real_hosts` ('') | no | hidden note on every page; one statement on `before.TabMonitorAgree` |
 | AI tick (`aitick.py`, `html/ai_notice_line.html`, `html/ai_tick_block.html`) | `ai_notice_tick` (False), `ai_notice_visible_pages` (['TabMonitorAgree']), `ai_notice_fallback_pages` (['ConfirmProlificID']) | no (required to continue) | the agreement page, else the ID page |
 | AI self-report (`aiselfreport.py`, `html/ai_self_report.html`) | `ai_self_report` (False) | no | its own page `outro.AISelfReport`, completers, before Results |
@@ -68,9 +82,76 @@ page sequences at boot (`check_page_subsets`, called from settings.py).
 | Attestation buttons (`attest.py`) | `ai_attest_buttons` (**'hidden'**; 'visible', 'off'), `attest_pages` ('all') | no | decision Next buttons: task, quiz, Demographics, Feedback, AI self-report |
 | DOT-BI retry + variant log (`dotbi_retry.py`) | `dotbi_retry` (False) | the template's gate does (-5), unchanged | `before.DotBiGate` |
 | Welcome decoy split (`decoy.py`) | `welcome_decoy`, `welcome_decoy_armed` (None = follow `bot_detection` / `bot_detection_armed`) | armed: yes (-5, as before) | `before.welcome` |
-| Tab monitor record-only (`tabrecord.py`) | `tab_record_only` (False) | no (it switches removal OFF) | every enforcing tab-monitor page (intro, main) |
+| Tab monitor record-only (`triggers.tab_level`: the tab trigger at 'record') | `tab_record_only` (False) | no (it switches removal OFF) | every enforcing tab-monitor page (intro, main) |
 
-### AI-panel markers (the one that can remove someone)
+### The screen recorder (iteration 3, 2026-12-07; the spec: `_ai/screen_recorder_spec.md`)
+
+**One recorder, one stream, triggers on top.** `screenrec.js` (loaded by
+`html/assets.html` wherever the server put `js_vars.SCREENREC`) records what
+happens to the page as a WINDOW, per page load:
+
+| section | events |
+|---|---|
+| focus | `B`/`F` window blur / focus (`B` + `'g'` inside the in-page click guard), `H`/`V` tab hidden / visible, `D` a departure past `tab_monitor_threshold_ms` (`'h'` hidden tab, `'b'` focus lost with the tab visible), `X` page exit |
+| pointer | `O` out by edge `r`/`l`/`t`/`b` (page watch v4 rules: outside the viewport, the headless (0,0) move ignored), `I` back in |
+| viewport | `L` at load (window, screen, viewport, visible, focused, pointer over), `R` / `S` every change (500 ms poll + resize) |
+| ai | `M+`/`M-` one of the four markers appeared / went, `MS`/`MC`/`MK`/`MR` a showing started / cleared / stuck / reload pressed, `J` a foreign DOM node (cap 40) |
+
+Never key identities, values, clicks or positions inside the page (the INPUT
+TRACER, the next iteration, takes mouse / keys / paste; until then the page
+watch keeps its own focus / window / injection copy).
+
+- **Stored** in `participant.screen_log` = {`app/Page#index` (`@n` per load):
+  `{page, app, round, pi, load, rx, sq, ev}`}: a few hundred bytes a page.
+  Caps 400 events per load, ~300 kB per participant
+  (`participant_extra['screen_log_dropped']`).
+- **Three channels, one batch format, dedup on (load, seq):** live (every 1 s,
+  at once for `D` / `MS`; resent every 2.5 s until acknowledged), form (every
+  unacknowledged batch in the hidden input `screenrec_final`, stored by
+  `hooks.page_post` before oTree handles the form), beacon
+  (`/screenrec_beacon` on pagehide, hidden tab, link click). **The Prolific
+  `before` pages keep no live socket** (form + beacon carry it, so Enter in the
+  ID field keeps submitting); they get one only while page watch / page trace
+  / `ai_agent_marker_pre_agreement` is on, as before.
+- **Runs** when `screen_recorder` is on, or any trigger that reads the stream
+  is (`tab_monitor`, `telemetry_focus_trace`, `ai_agent_marker`), so a session
+  frozen before the key keeps its monitor. Never on the screen-out page.
+- **Derived** (pure functions in `screenrec.py`): the reader columns
+  `screen_tab_count`, `screen_side_panel_count`, `screen_right_exits`,
+  `screen_viewport_shrinks`, `screen_side_panel` ('suspect': a shrink + a
+  visible-tab focus loss or a right exit on one load), refreshed on every
+  batch; the focus trace (`main.Player.focus_trace_*`) at the task page's POST
+  from that load (`screenrec.focus_trace`: the old focus_trace.js rules).
+
+**The triggers** (`triggers.py`, the only place that decides; every decision
+is a `T` event in the load's record):
+
+| trigger | fires on | levels | writes |
+|---|---|---|---|
+| tab | `D` with the tab **hidden** (Julian, 7 Dec: only a hidden tab) | config: `trigger_tab`, else `tab_monitor` on = remove, `tab_record_only` = record | the tab monitor's columns, unchanged (an equivalence test holds the old core): eject phase `tab_monitor_focus_loss_count` (remove at the max: `-3`), outro `_outro`, record-only `tab_observed_*`; `participant_extra['tab_monitor_stale']` |
+| side_panel | `D` with the tab **visible** (side panel, second screen, OS dialog) | record only (until lab data shows the human rate) | `screen_side_panel_count` |
+| ai_marker | `MS` and the other marker phases | `ai_agent_marker` | `agentmarker.py`'s rules and columns, unchanged but for the levels |
+
+Effective level = the config level capped: **lab cap** (record), **arming
+cap** (record until armed: the tab trigger by "I agree", read from the
+server's `tab_monitor_agreed` stamp, no longer `sessionStorage`; the marker
+trigger by being on a monitored page), **phase cap** (the `before` pages, the
+outro and opted-out pages record only). **Unarmed is not off**: it is
+evaluated at record and fills the verdict columns. `warn` warns at every
+occurrence and never removes; `remove` warns, then removes at the max.
+
+**UI only where armed at warn / remove**: the tab trigger's red countdown
+overlay (on a hidden tab) and the warning modal (on return; the copy moved
+verbatim from tab_monitor.js, with a non-threatening line at 'warn'), styled by
+`_static/global/css/tabmonitor.css`; the marker's BlockOv overlay. Record and
+unarmed: nothing, ever.
+
+**One release of compatibility:** the old live types `focus_loss` (a page
+still open on the cached tab_monitor.js; counted as a tab loss, it has no
+kind) and `agent_marker` (the cached agentwatch.js) are still handled, and the
+agreement page still writes `sessionStorage.tabMonitorAgreed`.
+
+### AI-panel markers (the ai_marker trigger)
 
 - **Detects only specific markers** an agent product adds to the page:
   `div#codex-agent-overlay-root` and `link[data-codex-favicon-badge]` (ChatGPT
@@ -84,24 +165,28 @@ page sequences at boot (`check_page_subsets`, called from settings.py).
   event and phase; a stale tab's report is logged (`participant_extra
   ['agent_marker_stale']`) and ignored; a reload while the panel stays open is
   the same showing.
-- **warn**: a fixed BlockOv overlay (`neutral` variant, page scroll not locked):
+- **warn / remove**: a fixed BlockOv overlay (`neutral` variant, page scroll not locked):
   "An AI assistant is reading this page" / "Please close any AI assistant or
   browser side panel ... The page continues automatically once it is closed."
-  When the next showing would remove them: "If this happens again, you cannot
-  continue with the study." Hidden 2 s after the marker goes. After 60 s a
+  When the next showing would remove them ('remove' only): "If this happens
+  again, you cannot continue with the study." Hidden 2 s after the marker goes. After 60 s a
   "Reload page" button; still there after the reload = `stuck`: that page runs
-  record-only, the next page warns again. The max-th distinct showing (default
-  2nd) sets `agent_marker_disqualified`, exit `-9`, and the page reloads onto
+  record-only, the next page warns again. At 'remove' the max-th distinct
+  showing (default 2nd) sets `agent_marker_disqualified`, exit `-9`, and the page reloads onto
   `outro.Ended` ("We detected an AI assistant reading the study page") with
-  `prolific_bot_return_code`. **exclude** = the first showing removes.
-  **record** = logged and counted, no overlay. Wording: `agentmarker.py` (sent
+  `prolific_bot_return_code`. **warn** never removes (since 2026-12-07; it
+  used to do what 'remove' does now). **exclude** = remove with max 1 (the
+  first showing removes). **record** = logged and counted, no overlay. Wording: `agentmarker.py` (sent
   to the script in js_vars), `html/ended_agent_marker.html`.
 - **Monitored pages enforce**: from the page after the tab-monitor agreement on
   (the pages that already have a live socket), so it never acts before the
   participant agreed. The **outro is record-only** whatever the mode, like the tab
   monitor there. No JavaScript: nothing happens.
-- **Pre-agreement watch** (`ai_agent_marker_pre_agreement`, iteration 2; Julian:
-  "monitor right from the beginning", important). The watcher also runs on every
+- **Pre-agreement watch** (iteration 2; Julian: "monitor right from the
+  beginning", important). SINCE 2026-12-07 it runs whenever the level is not
+  'off' (unarmed triggers are evaluated at record); `ai_agent_marker_pre_agreement`
+  only decides whether the `before` pages open a live socket for it (off: the
+  events ride the page's POST). The watcher runs on every
   `before` page (startpage, welcome, ConfirmProlificID, TabMonitorAgree,
   DotBiGate), **record-only whatever the mode**: logged with `mode
   'pre_agreement'`, `counted` False, no overlay, never removes. DotBiGate comes
@@ -269,8 +354,9 @@ fields are the template's own (`honeypot_welcome_failed`, -5, `bot_flag`).
 
 ### Tab monitor record-only (iteration 2)
 
-`tab_record_only` on (our own AI-agent runs, whose side panel takes window
-focus): every enforcing tab-monitor page tells the browser it does not eject
+`tab_record_only` on (our own AI-agent runs; the tab trigger at 'record', so
+`triggers.tab_level`; since 2026-12-07 a side panel taking focus no longer
+counts at all, only a hidden tab does): every enforcing tab-monitor page tells the browser it does not eject
 (no red overlay, no warning modal), and a focus loss there is recorded in
 `tab_observed_count` / `tab_observed_log`, never in
 `tab_monitor_focus_loss_count` (that column means "counted toward removal"),
@@ -281,7 +367,7 @@ the pages under `task`. The outro is record-only anyway.
 `ALLOW_TAB_RECORD_ONLY=1`): a real launch with it on fails the pre-launch check,
 like a disarmed bot detection.
 
-### The lab: record-only, invisible (`labrecord.py`, 2026-12-07)
+### The lab: record-only, invisible (the lab cap in `triggers.py`; was `labrecord.py`, 2026-12-07)
 
 In a lab session every monitor runs, RECORDS ONLY, and the participant sees
 exactly what they saw before (startpage, welcome + consent, instructions, …).
@@ -289,9 +375,10 @@ The point: learn how often humans trip the detectors (false positives).
 
 | what | in the lab |
 |---|---|
-| tab monitor | ON (lab profile), **record-only**: no agreement page (`TabMonitorAgree` skipped), armed by `js_vars.TAB_MONITOR_ARMED` instead, no overlay / modal, nobody removed; losses in `tab_observed_count` / `_log`, flag `observed` (the `tab_record_only` path, **without** the tester switch or its waiver) |
-| `telemetry_focus_trace` | ON (task page, every departure) |
-| AI-panel markers | `ai_agent_marker='record'`, `ai_agent_marker_pre_agreement` on; **'warn' / 'exclude' are read as 'record'** (`agentmarker.mode_of`) |
+| screen recorder | ON (`screen_recorder`), every section; nothing armed |
+| tab monitor | ON (lab profile), **record-only**: no agreement page (`TabMonitorAgree` skipped), the tab trigger unarmed at 'record', no overlay / modal, nobody removed; hidden-tab losses in `tab_observed_count` / `_log`, flag `observed`; threshold 4 s as on Prolific (comparable) |
+| `telemetry_focus_trace` | ON (task page, every departure, derived from the stream) |
+| AI-panel markers | `ai_agent_marker='record'`, `ai_agent_marker_pre_agreement` on; **every level is read as 'record'** (the lab cap; `agentmarker.mode_of`) |
 | page watch, page trace | ON (every page, `before` pages included) |
 | hidden AI note | ON (`ai_notice`: visually hidden, 1x1 px clipped; screen readers read it) |
 | attestation | 'hidden' (default) |
@@ -302,7 +389,7 @@ The point: learn how often humans trip the detectors (false positives).
 Lab = `session.config['recruitment'] == 'lab'`, read raw. Enforced in code,
 not only in the profile: a lab session edited to 'exclude' or with the tick
 still cannot warn, remove or show anything. `scripts/prelaunch_check.py`'s lab
-rule is "nothing may ENFORCE in the lab" (`labrecord.enforcing_problems` on
+rule is "nothing may ENFORCE in the lab" (`triggers.enforcing_problems` on
 every lab config; was "tab_monitor may not be on"). Accepted side effect: the
 lab's `before` pages now carry the live socket, so Enter in a text input does
 not submit there (Julian likes forcing mouse use). Prolific is unchanged.
@@ -341,11 +428,7 @@ Iteration 2:
 | `core/devicelock.py:78` | `from aidetection import hooks as aidetection_hooks` | |
 | `core/devicelock.py:250` `DeviceLockedPage.get_context_data` | `return aidetection_hooks.page_context(self, super().get_context_data(**context))` | every page after consent: attestation vars, tick, `ai_notice_shown`, the `before` pages' socket + watcher config |
 | `core/devicelock.py:253` `DeviceLockedPage.post` | `aidetection_hooks.page_post(self)` | form channel of page watch + trace |
-| `core/common.py:1507-1508` `_apply_focus_loss` | `if ejects and aidetection_hooks.tab_record_only(player): return aidetection_hooks.tab_observe(player, data)` | tab_record_only |
-| `core/common.py:1362` `derive_tab_monitor_flag` | `or aidetection_hooks.tab_observed(pvars)` → `observed` | tab_record_only |
-| `core/common.py:1395` `derive_tab_monitor_where` | `or aidetection_hooks.tab_observed(pvars)` → `task` | tab_record_only |
-| `core/common.py:1412` `derive_tab_monitor_where` | the page loop also reads `tab_observed_log` | tab_record_only |
-| `core/common.py:1594` `monitor_js_vars` | `ejects=not aidetection_hooks.tab_record_only(player)` | tab_record_only |
+| (the five `core/common.py` tab_record_only lines of iteration 2) | gone 2026-12-07: the counting core moved into `triggers.py` | |
 | `before/__init__.py:58` | `from aidetection import hooks as aidetection_hooks` | |
 | `before/__init__.py:209` `before.Player` | `ai_agree = aidetection_hooks.ai_agree_field()` | AI tick (REAL COLUMN) |
 | `before/__init__.py:501,504,507` `startpage` | `live_method = staticmethod(aidetection_hooks.before_live)`, `get_context_data` → `page_context`, `post` → `page_post` | `before` live socket, context, form channel |
@@ -369,19 +452,45 @@ The lab rule (2026-12-07):
 | file | the line | for |
 |---|---|---|
 | `before/__init__.py:940` `TabMonitorAgree.is_displayed` | `if aidetection_hooks.tab_agreement_skipped(player): return False` | no agreement page in the lab |
-| `_static/global/js/tab_monitor.js:64` `tabMonitorArmed` | `if (armedByServer()) return true;` (reads `js_vars.TAB_MONITOR_ARMED`) | the lab arms without an agreement |
+| (`_static/global/js/tab_monitor.js:64`) | gone 2026-12-07 with the file: the lab's tab trigger runs unarmed at 'record' | |
 | `settings.py:267,271,294` lab profile | `tab_monitor=True`, `telemetry_focus_trace=True`, `**aidetection_config.LAB_RECORD` | the lab setup |
 | `settings.py` STATIC_VERSION | 41 → 42 (+ manifest restamped) | `tab_monitor.js` |
-| `scripts/prelaunch_check.py:193` `lab_module_problems` | `labrecord.enforcing_problems(eff)` | the launch guard |
+| `scripts/prelaunch_check.py:194` `lab_module_problems` | `triggers.enforcing_problems(eff)` (was `labrecord`) | the launch guard |
 
-Inside this folder (no new hook line elsewhere): `agentmarker.mode_of`
-(lab: 'record'), `aitick.tick_on` (lab: never), `tabrecord.on` (lab: record
-only), `tabrecord.js_vars` via `hooks.js_vars` (`TAB_MONITOR_ARMED`, through the
-existing `core/common.monitor_js_vars` / `_outro` hook lines).
+Inside this folder: `agentmarker.mode_of` (lab: 'record'), `aitick.tick_on`
+(lab: never), and since 2026-12-07 the lab cap in `triggers.levels`.
+
+Iteration 3, the screen recorder (2026-12-07):
+
+| file | the line | for |
+|---|---|---|
+| `core/common.py:1358` | `from aidetection import triggers as _tab_triggers` | the tab counting core moved |
+| `core/common.py:1366-1377` | `derive_tab_monitor_flag` / `_where` / `refresh_tab_monitor_flag` → one-line delegations to `triggers` | every caller unchanged |
+| `core/common.py:1385,1391` `focus_live_method` / `_outro` | `return _tab_triggers.legacy_focus_loss(player, data, ejects=...)` | the old `focus_loss` message, one release |
+| `core/common.py:1400,1406` `monitor_js_vars` / `_outro` | `return aidetection_hooks.js_vars(player, ejects=...)` (SCREENREC; `TAB_MONITOR_CONFIG` is gone) | the recorder's page config |
+| `main/__init__.py:8` | `from aidetection import hooks as aidetection_hooks` | |
+| `main/__init__.py:329` `GameStart.before_next_page` | `aidetection_hooks.focus_trace(player)` (telemetry_focus_trace on; the two form fields left `get_form_fields`) | the focus trace from the stream |
+| `main/game.html` | the two focus-trace hidden inputs and the focus_trace.js include removed | |
+| `settings.py:297,313` lab / prolific profiles | `screen_recorder=True` | the recorder on in both |
+| `settings.py:614` STATIC_VERSION | 42 → 43 (+ manifest restamped) | `screenrec.js`; three scripts deleted; global.js |
+| `_static/global/html/css_bundle.html:60` | the `tabmonitor.css` link inline (`tabmonitor_assets.html` deleted) | the overlay / modal chrome |
+| `aidetection/html/assets.html:46` | `screenrec.js` where `screenrec_on` (set by `hooks.page_context`) | |
+| `core/devicelock.py:253`, `before/__init__.py:507,589` | `aidetection_hooks.page_post(self)` now also stores `screenrec_final` | form channel |
+| `outro/__init__.py:974` | `install_routes()` also installs `/screenrec_beacon` | beacon channel |
+| `before/__init__.py:944` | `tab_agreement_skipped` now reads `triggers` | the lab skips the agreement |
+| `scripts/format_session_data.py` | `participant.screen_log` blanked with the other raw blobs | |
+
+Not a hook, but found on the way and fixed in the same branch:
+`_static/global/js/global.js:22` replaces a POST-result page's history entry
+with itself, so oTree's auto-advance reload (or F5) asks for the page with a
+GET instead of re-posting the form (the lab quiz's "Re-read the instructions"
+sent two POSTs on a fast Enter).
 
 Not touched: the template's telemetry (`telemetry_welcome` / `telemetry_quiz`),
-`core/dot_bi.py`, `core/participant_tab_monitor.py`, the endings, the exit
-codes (no new one: every new module records, or reuses -5).
+`core/dot_bi.py`, the endings, the exit codes (no new one: every new module
+records, or reuses -5 / -3 / -9). `core/participant_tab_monitor.py` keeps the
+page bases and the stale drop for the old `focus_loss` message (docstrings
+updated).
 
 Static files sit in `_static/aidetection/` because oTree serves static files only
 from `_static/` and app folders (bump `STATIC_VERSION` and re-stamp the manifest

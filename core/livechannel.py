@@ -67,7 +67,7 @@ def unregister(msg_type):
 
 
 _RESERVED = {
-    'focus_loss': 'the tab monitor (common._apply_focus_loss)',
+    'focus_loss': 'the tab monitor (the old message: common.focus_live_method, one release)',
     'page_clock': 'the round clock (core/page_clock.py)',
 }
 

@@ -246,7 +246,7 @@ RECRUITMENT_PROFILES = {
     # and the AI-detection recorders run so we learn how often humans trip
     # them, but the participant sees exactly what they saw before (no
     # agreement page, no overlay, no warning, no tick). Enforced in code too
-    # (aidetection/labrecord.py), not only here.
+    # (the trigger engine's lab cap, aidetection/triggers.py), not only here.
     'lab': dict(
         prolific_capture_participant_id=False,
         prolific_completion_redirects=False,
@@ -259,9 +259,9 @@ RECRUITMENT_PROFILES = {
         # default, not a Prolific feature.
         explicit_consent=False,
         # ON, RECORD-ONLY (2026-12-07; was False): no agreement page, no
-        # overlay or warning, nobody removed; focus losses land in
-        # tab_observed_count / _log (aidetection/tabrecord.py via
-        # labrecord.py). NOT the tab_record_only tester switch: the lab never
+        # overlay or warning, nobody removed; hidden-tab losses land in
+        # tab_observed_count / _log (the tab trigger, unarmed, capped at
+        # 'record': aidetection/triggers.py). NOT the tab_record_only tester switch: the lab never
         # needs its ALLOW_* waiver. prelaunch_check fails a lab config only if
         # the monitor could ENFORCE there.
         tab_monitor=True,
@@ -292,6 +292,9 @@ RECRUITMENT_PROFILES = {
         # the hidden attestation; the tick, the self-report and the DOT-BI
         # retry stay OFF.
         **aidetection_config.LAB_RECORD,
+        # THE SCREEN RECORDER (aidetection/screenrec.py, 2026-12-07): every
+        # section on; in the lab nothing is armed and nothing is visible.
+        screen_recorder=True,
     ),
     # Online via Prolific: self-serve entry, paid through the platform. Turns on
     # participant-ID capture, completion-code redirects and the integrity
@@ -305,6 +308,9 @@ RECRUITMENT_PROFILES = {
         telemetry_device_capture=True,
         telemetry_focus_trace=True,        # measurement only; on for online runs, like the sibling telemetry flags
         telemetry_behaviour_capture=True,  # welcome + quiz behaviour capture (bucket B, §D)
+        # THE SCREEN RECORDER (aidetection/screenrec.py, 2026-12-07): every
+        # section on; the tab trigger is armed by "I agree" on TabMonitorAgree.
+        screen_recorder=True,
         # THE ACTIVE BOT-DETECTION EJECTORS (bucket A): the welcome decoy honeypot
         # and the DOT-BI visual gate. On for online runs, where a self-serve
         # participant may be a bot with no experimenter to notice. This is the
@@ -600,7 +606,12 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # 41 -> 42 on 2026-12-07: tab_monitor.js arms itself without the agreement
 # when the server sends js_vars.TAB_MONITOR_ARMED (the lab: record-only,
 # invisible, aidetection/labrecord.py). See aidetection/README.md.
-STATIC_VERSION = '42'
+# 42 -> 43 on 2026-12-07: the SCREEN RECORDER (AI detection iteration 3): new
+# _static/aidetection/screenrec.js replaces tab_monitor.js, focus_trace.js and
+# agentwatch.js (all three deleted); global.js turns a POST-result page's
+# history entry into a GET (a reload never re-posts); tabmonitor.css
+# comment. See aidetection/README.md, "The screen recorder".
+STATIC_VERSION = '43'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -890,9 +901,10 @@ SESSION_CONFIG_DEFAULTS = dict(
     # departures on monitored pages and disqualifies at a threshold); this only
     # MEASURES (counts EVERY departure on a page carrying its hidden inputs,
     # never disqualifies, never touches a tab-monitor variable). A participant
-    # can carry a positive trace with zero tab-monitor violations. Browser half:
-    # _static/global/js/focus_trace.js; server half: the focus_trace_* fields on
-    # main.Player and their wiring in main/__init__.py. See .claude/decisions/screening_and_integrity.md and
+    # can carry a positive trace with zero tab-monitor violations. Since
+    # 2026-12-07 derived on the server from the screen recorder's stream of the
+    # task page (aidetection/screenrec.focus_trace; focus_trace.js is gone)
+    # into the focus_trace_* fields on main.Player (main/__init__.py). See .claude/decisions/screening_and_integrity.md and
     # docs/CODEBOOK.md §2a.
     telemetry_focus_trace=False,              # passive per-page focus/unfocused-time trace
     # BEHAVIOUR CAPTURE on the WELCOME and QUIZ pages only (bucket B / measure B3
@@ -954,7 +966,7 @@ SESSION_CONFIG_DEFAULTS = dict(
     # with quiz_comprehension_dq on, and on one whose tab monitor could
     # ENFORCE. The tab monitor itself is ON in the lab profile since
     # 2026-12-07, RECORD-ONLY and invisible (no agreement page, no overlay,
-    # nobody removed; aidetection/labrecord.py enforces it in code): the lab
+    # nobody removed; aidetection/triggers.py's lab cap enforces it in code): the lab
     # is where we learn how often humans trip it. What follows is why it may
     # never enforce there.
     # The reason is conceptual, not technical: in the lab, a participant who
@@ -989,10 +1001,19 @@ SESSION_CONFIG_DEFAULTS = dict(
     # task is over and the data collected; ejecting a completer over their
     # bank-details page would cost a real participant for no benefit). Outro
     # violations land in their own column, tab_monitor_focus_loss_count_outro. Full why:
-    # common._apply_focus_loss.
-    tab_monitor=False,              # tab-switch monitor
+    # the comment block above common.derive_tab_monitor_flag.
+    # SINCE 2026-12-07 the monitor is the screen recorder's TAB TRIGGER
+    # (aidetection/screenrec.py + triggers.py): ONLY A HIDDEN TAB past the
+    # threshold is a violation (Julian: a focus loss with the tab visible, a
+    # side panel, a second screen, feeds the record-only side-panel trigger);
+    # armed by "I agree" (the server's stage stamp). Its LEVEL follows these
+    # keys (on = 'remove': warn, remove at the max; tab_record_only = 'record')
+    # unless `trigger_tab` names one ('off' / 'record' / 'warn' / 'remove';
+    # 'warn' never removes). The threshold is the same in the lab, so lab and
+    # Prolific counts are comparable.
+    tab_monitor=False,              # tab-switch monitor (the tab trigger)
     tab_monitor_max_violations=2,   # disqualify on the Nth recorded tab-away (intro/main only)
-    tab_monitor_threshold_ms=4000,  # continuous away-time that counts as a violation
+    tab_monitor_threshold_ms=4000,  # continuous away-time (tab hidden) that counts as a violation
     tab_monitor_overlay_delay_ms=400,  # grace before the warning overlay appears
 
     # =========================================================================
@@ -1575,9 +1596,10 @@ TESTER_SWITCHES = (
                 'this is an AI-test launch).'),
     ),
     dict(
-        # AI DETECTION (aidetection/tabrecord.py, iteration 2): True turns
-        # every enforcing tab-monitor page record-only (no overlay, nobody
-        # removed), for runs of our own AI agents. A real launch with it on
+        # AI DETECTION (iteration 2; the tab trigger at level 'record',
+        # aidetection/triggers.py): True turns every enforcing tab-monitor
+        # page record-only (no overlay, nobody removed), for runs of our own
+        # AI agents. A real launch with it on
         # silently ships the tab monitor's removal OFF.
         key='tab_record_only',
         launch_value=False,

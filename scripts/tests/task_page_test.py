@@ -41,6 +41,16 @@ ot = boot(production=True)          # MUST come before any app import
 
 from core import common
 from core import participant_tab_monitor
+
+
+def _jv(html):
+    import json as _json
+    import re as _re
+    m = _re.search(r'var js_vars = (\{.*?\});\s*</script>', html or '', _re.S)
+    try:
+        return _json.loads(m.group(1)) if m else {}
+    except ValueError:
+        return {}
 import main
 import intro
 import outro
@@ -110,14 +120,26 @@ def main_test():
               f'{cls.__name__}.js_vars IS common.monitor_js_vars')
     # The quiz's own js_vars must still deliver the monitor config unchanged — a
     # page that overrode js_vars and forgot to spread it would silently lose its
-    # monitoring. Prove it produces the same TAB_MONITOR_CONFIG the base would.
+    # monitoring. Prove it produces the same monitor config the base would (the
+    # screen recorder's SCREENREC since 2026-12-07; its load id is fresh per
+    # render, so it is compared without it).
     import types as _types
     _pl = _types.SimpleNamespace(session=_types.SimpleNamespace(
         config={'tab_monitor': True, 'tab_monitor_max_violations': 2,
                 'tab_monitor_threshold_ms': 4000, 'tab_monitor_overlay_delay_ms': 400,
-                'telemetry_behaviour_capture': True}))
+                'telemetry_behaviour_capture': True, 'screen_recorder': True,
+                'recruitment': 'prolific'}),
+        participant=_types.SimpleNamespace(vars={}, _vars={}, _index_in_pages=7,
+                                           _current_app_name='intro', _current_page_name='quiz'),
+        round_number=1)
+
+    def _no_load(jv):
+        sr = dict(jv.get('SCREENREC') or {})
+        sr.pop('load', None)
+        return sr
     _qv = intro.quiz.js_vars(_pl)
-    check(_qv.get('TAB_MONITOR_CONFIG') == common.monitor_js_vars(_pl).get('TAB_MONITOR_CONFIG'),
+    check(_no_load(_qv) and _no_load(_qv) == _no_load(common.monitor_js_vars(_pl))
+          and 'TELEMETRY_CONFIG' in _qv,
           'intro.quiz.js_vars SPREADS the monitor config (it adds TELEMETRY_CONFIG, '
           'never replaces the monitor payload)')
     check(issubclass(main.TaskPage, participant_tab_monitor.MonitoredPage),
@@ -176,10 +198,11 @@ def main_test():
     # The consent page: BEFORE the agreement. The script ships (the bundle is
     # universal) but there is no monitor config, so it is inert by design.
     check(page_name_of(path_of(resp)) == 'welcome', 'entered on the consent page')
-    check('tab_monitor.js' in resp.text,
-          'the monitor script ships to a pre-agreement page (universal bundle)…')
-    check('TAB_MONITOR_CONFIG' not in resp.text,
-          '…but WITHOUT monitor config in its js_vars: inert, by design')
+    _wj = _jv(resp.text).get('SCREENREC') or {}
+    check('aidetection/screenrec.js' in resp.text and _wj,
+          'the screen recorder runs on a pre-agreement page (it records everywhere)…')
+    check(((_wj.get('trig') or {}).get('tab') or {}).get('ui') is False,
+          '…but the tab trigger is NOT armed there: no overlay, no modal, by design')
     quiz_html = None
     for _ in range(30):
         page = page_name_of(path_of(resp))
@@ -195,16 +218,17 @@ def main_test():
                            allow_redirects=True, headers=DESKTOP)
     check(page_name_of(path_of(resp)) == 'GameStart',
           'walked a prolific participant onto the task page')
+    _qt = ((_jv(quiz_html or '').get('SCREENREC') or {}).get('trig') or {}).get('tab') or {}
     check(quiz_html is not None
-          and 'TAB_MONITOR_CONFIG' in quiz_html
-          and 'tab_monitor.js' in quiz_html
-          and '"ejects": true' in quiz_html.replace("'", '"'),
+          and 'aidetection/screenrec.js' in quiz_html
+          and _qt.get('ui') is True and _qt.get('level') == 'remove',
           'THE QUIZ PAGE carries the monitor config, script and ejecting '
           'phase — the page the inversion existed to protect')
     html = resp.text
-    check('TAB_MONITOR_CONFIG' in html and 'tab_monitor.js' in html,
+    _tt = ((_jv(html).get('SCREENREC') or {}).get('trig') or {}).get('tab') or {}
+    check('aidetection/screenrec.js' in html and _tt,
           'the served task page carries the monitor config and script')
-    check('max_violations' in html,
+    check(_tt.get('max') == 2 and (_jv(html).get('SCREENREC') or {}).get('thr') == 4000,
           'the config in the page carries the configured thresholds '
           '(common.monitor_js_vars ran)')
     # The task page states the round in the ROUND TOP BAR since 2026-12-03
@@ -273,11 +297,11 @@ def main_test():
         # The client is TOLD its phase: the outro's js_vars say ejects: false
         # (no overlay, no threatening modal — see tab_monitor.js), the
         # task's say true.
-        check(outro.Ended.js_vars(opl)['TAB_MONITOR_CONFIG']['ejects'] is False,
-              "an outro page's js_vars carry ejects: false — the client shows "
+        check(outro.Ended.js_vars(opl)['SCREENREC']['trig']['tab']['ui'] is False,
+              "an outro page's js_vars carry tab ui: false — the client shows "
               'no overlay and no warning modal in the record-only phase')
-        check(main.GameStart.js_vars(pl)['TAB_MONITOR_CONFIG']['ejects'] is True,
-              "…and a task page's carry ejects: true")
+        check(main.GameStart.js_vars(pl)['SCREENREC']['trig']['tab']['ui'] is True,
+              "…and a task page's carry ui: true")
     finally:
         s.close()
 

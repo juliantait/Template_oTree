@@ -33,6 +33,8 @@ Optional environment:
     SCREEN_LOCK_SHOTS  where screenshots go (default _ai/screenshots/screen_lock/)
 Exit 0 = all checks passed.
 """
+import csv
+import io
 import os
 import re
 import shutil
@@ -460,9 +462,8 @@ def walk(page, server, who, code, locked, label=None, probe=True, fields=False):
                 check(radio.is_checked(), f'{who}/quiz: clicking the label picks {field}')
             submit(page)
         elif name == 'GameStart':
-            if page.locator('#focus_trace_departures').count():
-                value = page.locator('#focus_trace_departures').input_value()
-                check(value in ('0', ''), f'{who}/GameStart: the probes above left no focus-trace departure ({value!r})')
+            # (the probes' focus trace: checked in the export, section 3; the
+            # hidden inputs are gone since 2026-12-07, the server derives it)
             slider = page.locator('#slider_payoff_points')
             slider.scroll_into_view_if_needed()
             box = slider.bounding_box()
@@ -641,6 +642,13 @@ def scenario_on(browser, server):
     check(got.get('tab_monitor_focus_loss_count_outro') in (0, None),
           f"none on the outro pages either ({got.get('tab_monitor_focus_loss_count_outro')})")
     check(got.get('exit_code') == 1, f"the participant finished normally ({got.get('exit_code')})")
+    _r = requests.get(server.base + '/api/export_wide', params={'session_code': prolific},
+                      headers={'otree-rest-key': REST_KEY}, timeout=60)
+    _row = next((row for row in csv.DictReader(io.StringIO(_r.text))
+                 if row.get('participant.code') == codes[0]), {})
+    _deps = [_row.get(f'main.{n}.player.focus_trace_departures') for n in (1, 2)]
+    check(_deps == ['0', '0'],
+          f'the probes left no focus-trace departure on the task pages (export {_deps})')
 
     # A clean walk with no Ctrl+C and one with a real Ctrl+C, each with the same
     # selection attempts: the flag follows the key press, not the lock.
@@ -655,7 +663,9 @@ def scenario_on(browser, server):
     # departure on the same kind of page is counted.
     page.wait_for_load_state('load')
     check(page_name(page) == 'GameStart', f'on a monitored page ({page_name(page)})')
-    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    # a HIDDEN tab (only a hidden tab is a tab violation since 2026-12-07)
+    page.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+        window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('visibilitychange')); }""")
     counted = 0
     for _ in range(40):
         page.wait_for_timeout(250)

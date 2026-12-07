@@ -19,8 +19,10 @@
    specificity, so whichever loads LAST wins. base.css first, always. This is the
    exact order the old bundle used — preserved deliberately, not re-derived.
 
-   ALSO IN THIS BUNDLE: the tab-monitor assets (the include below), since the
-   monitored-by-default inversion of 2026-08-13. tabmonitor.css used to be
+   ALSO IN THIS BUNDLE: the tab-monitor stylesheet (below), since the
+   monitored-by-default inversion of 2026-08-13 (its script, tab_monitor.js,
+   was replaced by the screen recorder in aidetection/html/assets.html on
+   2026-12-07). tabmonitor.css used to be
    linked per-page by the two monitored pages only, "so the monitor's chrome
    never ships to pages that cannot show it" — the inversion changed which
    pages those are (every page after the agreement can show it, and on the
@@ -37,8 +39,9 @@
    monitor's assets because it skins the takeover tier they define.
 
    ALSO HERE: the AI-detection include (aidetection/html/assets.html, one
-   line): its AI notice, page watch and AI-panel watcher, each switched by its
-   own session config key; with the defaults it renders nothing.
+   line): its AI notice, page watch, page trace and the screen recorder (the
+   tab monitor, the focus trace and the AI-panel watcher), each switched by
+   its own session config key; with the defaults it renders nothing.
 
    Adding a stylesheet? Add it HERE, after base.css, so every page picks it up in
    one place — never as a stray <link> in one template. #}
@@ -48,7 +51,13 @@
 <link rel="stylesheet" href="{% static 'global/css/results.css' %}?v={{ C.STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'global/css/quiz.css' %}?v={{ C.STATIC_VERSION }}">
 <link rel="stylesheet" href="{% static 'global/css/demographics.css' %}?v={{ C.STATIC_VERSION }}">
-{% include '_static/global/html/tabmonitor_assets.html' %}
+{# The tab trigger's overlay + warning modal chrome (tabmonitor.css; the
+   markup is built by the screen recorder, _static/aidetection/screenrec.js,
+   only where the tab trigger is armed at warn / remove). Unconditional and
+   inert, as it always was: every rule is scoped to .tabmon-* and hidden
+   until the script adds .is-visible. tab_monitor.js and its include
+   (tabmonitor_assets.html) are gone since 2026-12-07. #}
+<link rel="stylesheet" href="{% static 'global/css/tabmonitor.css' %}?v={{ C.STATIC_VERSION }}">
 {# THE BLOCKING OVERLAY (blockov, 2026-12-06): the shared tier-3 takeover skin
    and its script twin (BlockOv.show). AFTER the tab-monitor assets, on
    purpose: tabmonitor.css defines .popup--takeover (the tier's frame, red by

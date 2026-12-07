@@ -1,6 +1,11 @@
 """AI-PANEL MARKERS: agent DOM markers, recorded, warned and (at a threshold)
 removed. Ported from the Experts study (agentmarker.py, Julian 2026-12-03) on
-2026-12-06; browser half `_static/aidetection/agentwatch.js`.
+2026-12-06. SINCE 2026-12-07 THE `ai_marker` TRIGGER OF THE SCREEN RECORDER:
+the browser half is the recorder's `ai` section (_static/aidetection/
+screenrec.js; agentwatch.js is gone), the events arrive in its stream
+(M+ / M- / MS / MC / MK / MR, aidetection/screenrec.py) and the trigger
+engine (aidetection/triggers.py) hands them to `apply` below. The rules here
+are unchanged but for the levels (Julian, 7 Dec).
 
 WHAT IS DETECTED (in the browser)
 ---------------------------------
@@ -18,16 +23,20 @@ Claude runs, codex overlay + favicon 8/8 GPT-in-Chrome, sidebar 1/2 computer
 use; the one human run silent on all of them. Grammarly / other extension
 nodes match none of these selectors, so they are whitelisted by construction.
 
-MODES (session config `ai_agent_marker`, read through common.cfg)
+LEVELS (session config `ai_agent_marker`, read through common.cfg; the
+trigger levels of triggers.py, decision 1 of 7 Dec)
 ------------------------------------------------------------------
-  'off'      nothing: no script, no js_vars key, a marker message is ignored
-             (the default, and what a session frozen before the key reads)
-  'record'   the script reports, the server logs and counts; no overlay,
-             nobody removed
+  'off'      not evaluated (the default, and what a session frozen before
+             the key reads); the recorder still records the markers in the
+             stream
+  'record'   logged and counted; no overlay, nobody removed
   'warn'     a fixed overlay (BlockOv) asks the participant to close the
-             assistant; each distinct showing is one warning; the
-             `ai_agent_marker_max_warnings`-th (default 2) removes them
-  'exclude'  warn with a maximum of 1 (the first showing removes)
+             assistant; each distinct showing is one warning. NEVER REMOVES
+             (changed 2026-12-07: 'warn' used to remove at the max)
+  'remove'   warn, and the `ai_agent_marker_max_warnings`-th (default 2)
+             distinct showing removes (what 'warn' did before 2026-12-07)
+  'exclude'  kept as an alias: 'remove' with a maximum of 1 (the first
+             showing removes)
 
 WHERE IT RUNS: the MONITORED pages only (participant_tab_monitor bases: intro,
 main, outro), so from the page after the tab-monitor agreement on. Those pages
@@ -39,7 +48,10 @@ The endings (Ended, NeutralReturn, Results) are out of the default page subset
 
 THE SERVER DECIDES; THE BROWSER ONLY REPORTS
 --------------------------------------------
+  stream events (triggers.py turns each into the dict `apply` takes):
   {type: 'agent_marker', event_id, marker, phase, ms, t, page_index}
+  (the same dict is also the OLD live message type 'agent_marker', still
+  handled for one release: a page left open on the cached agentwatch.js)
   * dedup on (event_id, phase): a resend counts once;
   * a stale tab's message (another page index, livechannel.is_stale) is logged
     in participant_extra['agent_marker_stale'] and ignored;
@@ -53,19 +65,17 @@ THE SERVER DECIDES; THE BROWSER ONLY REPORTS
     request lands on outro.Ended (common.removed_from_study, outro.dq_cause).
 No JavaScript: nothing is detected and nothing happens.
 
-PRE-AGREEMENT WATCH (iteration 2, 2026-12-07; Experts PRE_AGREEMENT_PAGES,
-Julian 2026-12-03: "it should not be active before they actually agree to it,
-but it should monitor right from the beginning"). With
-`ai_agent_marker_pre_agreement` on (and the mode not 'off'), the watcher also
-runs on EVERY `before` page (startpage, welcome, ConfirmProlificID,
-TabMonitorAgree, DotBiGate), RECORD-ONLY whatever the mode: logged with mode
-'pre_agreement', counted False, no overlay, never removes, whatever happens
-there. DotBiGate comes after the agreement but is not a monitored page, so it
-stays on the record-only side too. Transport: the same live socket as the
-monitored pages; the `before` pages carry one only while a `before`-page
-recorder is on (hooks.page_context), so off they are exactly as before. The
-screen-out page (welcome under before/screened_out.html) is an ending: no
-watcher there.
+BEFORE THE AGREEMENT (the `before` pages: startpage, welcome,
+ConfirmProlificID, TabMonitorAgree, DotBiGate): the trigger is UNARMED there
+and so evaluated at 'record' whatever the level (decision 3 of 7 Dec: unarmed
+triggers still fill their verdict columns): logged with mode
+'pre_agreement', counted False, no overlay, never removes. Since the screen
+recorder runs on every `before` page this happens whenever the level is not
+'off'; `ai_agent_marker_pre_agreement` now only decides whether those pages
+open a live socket for it (hooks.before_live_on) or the events ride the
+page's POST. Julian 2026-12-03: "it should not be active before they actually
+agree to it, but it should monitor right from the beginning". The screen-out
+page (an ending) has no recorder.
 
 STORED (participant fields, vars blob: no DB reset; never initialised, so a
 study with the module off leaves them blank)
@@ -79,7 +89,8 @@ import time
 from core import livechannel
 
 MSG_TYPE = 'agent_marker'
-MODES = ('off', 'record', 'warn', 'exclude')
+MODES = ('off', 'record', 'warn', 'remove', 'exclude')
+ENFORCING = ('remove', 'exclude')   # the levels that can remove
 # Only 'shown' can ever count. appear / disappear: one marker came / went (the
 # fine trace); reload: "Reload page" pressed.
 PHASES = ('shown', 'cleared', 'stuck', 'reload', 'appear', 'disappear')
@@ -126,27 +137,24 @@ def _read(participant):
 
 
 def mode_of(config):
-    """The mode that APPLIES. In the lab 'warn' / 'exclude' read as 'record'
-    (labrecord.py, Julian 2026-12-07: the lab records only), so every path
-    below (js_vars, live, max_warnings) sees 'record' there."""
+    """The level that APPLIES (the config value cleaned; 'exclude' kept as
+    the alias so the log says what the session ran). In the lab every
+    level reads as 'record' (the trigger engine's lab cap)."""
     try:
-        m = str(_cfg(config, 'ai_agent_marker') or 'off').strip().lower()
+        from aidetection import triggers
+        m = triggers.marker_mode(config)
+        if m != 'off' and triggers.is_lab(config):
+            return 'record'
+        return m
     except Exception:
-        m = 'off'
-    m = m if m in MODES else 'off'
-    try:
-        from aidetection import labrecord
-        return labrecord.marker_mode(m, config)
-    except Exception:
-        return 'record' if m != 'off' else 'off'
+        return 'off'
 
 
 def max_warnings(config):
-    """1 in 'exclude' mode; else ai_agent_marker_max_warnings (>= 1)."""
-    if mode_of(config) == 'exclude':
-        return 1
+    """1 for 'exclude'; else ai_agent_marker_max_warnings (>= 1)."""
     try:
-        return max(1, int(_cfg(config, 'ai_agent_marker_max_warnings')))
+        from aidetection import triggers
+        return triggers.marker_max(config)
     except Exception:
         return 2
 
@@ -168,27 +176,6 @@ def _is_before(participant):
         return str(participant._current_app_name or '') == 'before'
     except Exception:
         return False
-
-
-def js_vars_before(player):
-    """{'AGENT_MARKER': {... mode 'record'}} for a `before` page while the
-    pre-agreement watch is on, else {}. Never raises."""
-    try:
-        config = player.session.config
-        if not pre_agreement_on(config):
-            return {}
-        part = player.participant
-        from core import common
-        if common.is_screened_out(part) or not _in_study(part):
-            return {}
-        idx = livechannel.current_index(player)
-        return {'AGENT_MARKER': dict(
-            mode='record', max=max_warnings(config),
-            count=int(_read(part).get(COUNT_FIELD) or 0), open=False, page_index=idx,
-            title=TITLE, text=TEXT, text_last=TEXT_LAST, reload_label=RELOAD_LABEL,
-        )}
-    except Exception:
-        return {}
 
 
 def is_disqualified(participant):
@@ -255,46 +242,57 @@ def _open_index(log):
     return open_idx
 
 
-def js_vars(player, ejects):
-    """{'AGENT_MARKER': {...}} for agentwatch.js, or {} (module off, page not
-    in the subset, participant no longer in the study). `ejects` is the
-    monitored base's phase: False (outro) always renders 'record'. Never
-    raises."""
+def client_config(player, phase):
+    """SCREENREC.trig.ai_marker for screenrec.js: the level that applies on
+    this page and whether the overlay may show, the count so far, an open
+    showing, the overlay texts. {} when the trigger is off, the page is out of
+    the subset, or the participant is no longer in the study. `phase` is the
+    page base's ('eject' | 'outro' | 'before'). Never raises."""
     try:
         config = player.session.config
         mode = mode_of(config)
         if mode == 'off':
             return {}
         part = player.participant
-        if not page_on(config, str(part._current_page_name or '')):
-            return {}
-        if not _in_study(part):
+        from core import common
+        if common.is_screened_out(part) or not _in_study(part):
             return {}
         idx = livechannel.current_index(player)
-        if not ejects or is_stuck(part, idx):
-            mode = 'record'
+        if phase == 'before':
+            level = 'record'
+        else:
+            if not page_on(config, str(part._current_page_name or '')):
+                return {}
+            level = 'remove' if mode == 'exclude' else mode
+            if phase != 'eject' or is_stuck(part, idx):
+                level = 'record'
         log = _read(part).get(LOG_FIELD) or []
-        return {'AGENT_MARKER': dict(
-            mode=mode,
+        return dict(
+            level=level, ui=level in ('warn', 'remove'),
             max=max_warnings(config),
             count=int(_read(part).get(COUNT_FIELD) or 0),
             open=bool(idx is not None and _open_index(log) == idx),
-            page_index=idx,
             title=TITLE, text=TEXT, text_last=TEXT_LAST, reload_label=RELOAD_LABEL,
-        )}
+        )
     except Exception:
         return {}
 
 
-def _log_stale(player, data):
+def log_stale(participant, data):
+    """A marker event from a STALE tab (another page index): logged in
+    participant_extra['agent_marker_stale'], never acted on."""
     try:
         from core import common
-        part = player.participant
+        part = participant
+        try:
+            current = int(part._index_in_pages)
+        except Exception:
+            current = None
         log = list(common.extra_get(part, STALE_KEY) or [])
         log.append(dict(event_id=str(data.get('event_id') or '')[:40],
                         phase=str(data.get('phase') or '')[:10],
                         sent_index=data.get('page_index'),
-                        current_index=livechannel.current_index(player),
+                        current_index=current,
                         ts=int(time.time())))
         if len(log) > _STALE_MAX:
             log = log[:1] + log[-(_STALE_MAX - 1):]
@@ -310,16 +308,27 @@ def _clean_marker(value):
 
 
 def live(player, data):
-    """The 'agent_marker' handler (registered on core/livechannel.py). Returns
+    """The OLD 'agent_marker' live message (a page still open on the cached
+    agentwatch.js; one release): stale check, then `apply`."""
+    if not isinstance(data, dict):
+        return None
+    if mode_of(player.session.config) == 'off':
+        return None
+    if livechannel.is_stale(player, data):
+        log_stale(player.participant, data)
+        return None          # oTree would deliver a reply to the CURRENT tab
+    return apply(player, data)
+
+
+def apply(player, data):
+    """ONE marker event of the participant's CURRENT page (the trigger engine
+    has done the stale check): dedup, log, count, decide. Returns
     {id_in_group: {type, action, event_id, phase, count, max}} or None."""
     part = player.participant
     config = player.session.config
     mode = mode_of(config)
     if mode == 'off' or not isinstance(data, dict):
         return None
-    if livechannel.is_stale(player, data):
-        _log_stale(player, data)
-        return None          # oTree would deliver a reply to the CURRENT tab
     phase = str(data.get('phase') or '')
     event_id = str(data.get('event_id') or '')[:40]
     if phase not in PHASES or not event_id:
@@ -337,11 +346,8 @@ def live(player, data):
         return None
     # the page is the server's own record of where they are, never the browser's
     page_name = str(part._current_page_name or '')
-    before = _is_before(part)          # the pre-agreement watch: record-only
-    if before:
-        if not pre_agreement_on(config):
-            return None
-    elif not page_on(config, page_name):
+    before = _is_before(part)          # unarmed before the agreement: record-only
+    if not before and not page_on(config, page_name):
         return None
 
     log = list(part.vars.get(LOG_FIELD) or [])
@@ -385,8 +391,9 @@ def live(player, data):
     action = 'recorded'
     if phase == 'stuck':
         action = 'stuck'
-    elif phase == 'shown' and counted and eff in ('warn', 'exclude'):
-        if int(part.vars.get(COUNT_FIELD) or 0) >= max_w:
+    elif phase == 'shown' and counted and eff in ('warn', 'remove', 'exclude'):
+        # 'warn' never removes (Julian, 7 Dec); 'remove' / 'exclude' at the max
+        if eff in ENFORCING and int(part.vars.get(COUNT_FIELD) or 0) >= max_w:
             from core import common
             part.agent_marker_disqualified = True
             common.set_exit_code(part, common.EXIT_CODES[EXIT_KEY])

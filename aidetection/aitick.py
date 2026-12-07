@@ -47,13 +47,13 @@ def _names(value):
 
 def tick_on(config):
     """The tick renders for this session. PROLIFIC ONLY: never in the lab,
-    even switched on (labrecord.tick_allowed; a runtime guard, Julian
+    even switched on (triggers.tick_allowed; a runtime guard, Julian
     2026-12-07)."""
     try:
-        from aidetection import labrecord
+        from aidetection import triggers
         return (bool(_cfg(config, 'ai_notice')) and bool(_cfg(config, 'ai_notice_tick'))
                 and str(_cfg(config, 'ai_notice_mode') or 'forbid') != 'allow'
-                and labrecord.tick_allowed(config))
+                and triggers.tick_allowed(config))
     except Exception:
         return False
 

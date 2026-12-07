@@ -270,12 +270,12 @@ participant leaves early. Defined in `settings.EXIT_CODES`.
 | `0` | abandoned | Created but never reached the end (the default). | `common.init_participant` |
 | `-1` | no_consent | Declined consent on the entry page. | `before.welcome.before_next_page` |
 | `-2` | comprehension | Disqualified: failed the comprehension check too many times. **Prolific only** — see "Comprehension failure means different things by study type" in the comprehension tier below for what the same threshold means in a lab session. | `intro.quiz.error_message` |
-| `-3` | tab_monitor | Disqualified: tab-switch monitor. **Prolific only** — in the lab the tab monitor records only and never disqualifies (since 2026-12-07; see `tab_observed_count`). **Only the ejecting phases (intro + main) can set it** — outro violations never do; see "Tab-monitor violation counts" below. | `common.focus_live_method` |
+| `-3` | tab_monitor | Disqualified: tab-switch monitor. **Prolific only** — in the lab the tab monitor records only and never disqualifies (since 2026-12-07; see `tab_observed_count`). **Only the ejecting phases (intro + main) can set it** — outro violations never do; see "Tab-monitor violation counts" below. **Since 2026-12-07 only a HIDDEN tab counts** (a focus loss with the tab visible, e.g. a browser side panel, is recorded as `screen_side_panel_count` and never removes). | `aidetection/triggers.apply_tab_loss` (the screen recorder's tab trigger) |
 | `-4` | screened_out | **General** "removed at entry, before the consent page" bucket. Set by the **device allow-list** (`prolific_allowed_devices`) and by any future entry gate. WHICH DEVICE was detected is in `participant_extra['screenout_cause']` — see below. The code is deliberately NOT device-specific: one bucket, split by cause. **NOT write-once** — see the note directly below. | `common.set_screened_out`, called by `before._apply_device_gate` |
 | `-5` | bot_return | **NEUTRAL asked-to-return, NOT a DQ.** A bot-detection ejector fired — the welcome decoy honeypot **or** a wrong DOT-BI answer. **Prolific only** (bucket A is inert in the lab), and only when the module is ARMED (`bot_detection_armed`). Split by `participant.bot_detection_cause` ∈ {`honeypot_welcome`, `dot_bi`} so the two populations stay apart in the data. Routes to the shared gentle `outro.NeutralReturn` screen (no penalty), NOT to the DQ-styled `Ended`. `bot_dotbi_passed=False` also records a DOT-BI failure. | `common.set_bot_return`, called by `before.welcome.before_next_page` (decoy) and `before.DotBiGate.before_next_page` (DOT-BI) |
 | `-6` | no_javascript | **NEUTRAL asked-to-return.** JavaScript was off at the DOT-BI gate, so the participant could not take the visual check — a **capability fact, not a bot signal**, so its own code and no cause. Same gentle `NeutralReturn` screen. Fires regardless of the arming off-switch (a disarmed session still owes a JS-less participant the friendly return). | `common.set_no_javascript`, called by `before.DotBiGate.before_next_page` |
 | `-10` | device_lock_left | **Left from the device-lock overlay, after consent.** On a device the allow-list excludes, they pressed "End the study and go back to Prolific" instead of going back to the device they started on, and were sent to Prolific with `prolific_device_code`. **Prolific only**, and only with a real device code. Final: opening the link again, on any device, shows `outro.Ended`. Their own code, not `-4`: `-4` is the clearable "turned away at entry" bucket, this is after consent and chosen. `participant_extra['device_lock_log']` ends with an `action: 'left'` entry. | `core/devicelock.leave_response`, called by `DeviceLockedPage.inner_dispatch` |
-| `-9` | agent_marker | **Removed by the AI-panel marker rule** (AI detection, 2026-12-06). Only when a config switches `ai_agent_marker` to `'warn'` (the `ai_agent_marker_max_warnings`-th distinct showing, default 2nd) or `'exclude'` (the first). A showing = an AI assistant's DOM marker on a monitored page (ChatGPT agent overlay / favicon badge / sidebar, Claude's SVG icon link) while the participant was in intro or main; the outro only records. Lands on `outro.Ended` ("We detected an AI assistant reading the study page") with `prolific_bot_return_code`. `agent_marker_disqualified` is True; the showings are in `agent_marker_log`. See "AI detection" below. | `aidetection/agentmarker.live` (the `agent_marker` live message) |
+| `-9` | agent_marker | **Removed by the AI-panel marker rule** (AI detection, 2026-12-06). Only when a config switches `ai_agent_marker` to `'remove'` (the `ai_agent_marker_max_warnings`-th distinct showing, default 2nd) or `'exclude'` (the first). Before 2026-12-07 `'warn'` did what `'remove'` does now; since then `'warn'` never removes. A showing = an AI assistant's DOM marker on a monitored page (ChatGPT agent overlay / favicon badge / sidebar, Claude's SVG icon link) while the participant was in intro or main; the outro only records. Lands on `outro.Ended` ("We detected an AI assistant reading the study page") with `prolific_bot_return_code`. `agent_marker_disqualified` is True; the showings are in `agent_marker_log`. See "AI detection" below. | `aidetection/agentmarker.apply` (the screen recorder's `ai_marker` trigger) |
 
 `-7` and `-8` are unassigned on purpose: the Experts study numbers its bot-return
 and no-JavaScript endings `-7` / `-8`, and this template had the same two endings
@@ -547,7 +547,7 @@ count is "still failing after being walked through the instructions again";
 fails on a lab config with `quiz_comprehension_dq` on, or one whose tab monitor
 could remove anyone. (Since 2026-12-07 the lab runs the tab monitor
 RECORD-ONLY and invisibly: losses land in `tab_observed_count`, never `-3`;
-`aidetection/labrecord.py`.) The reason is conceptual: in the lab a participant who does not
+the trigger engine's lab cap, `aidetection/triggers.py`.) The reason is conceptual: in the lab a participant who does not
 consent or does not pass comprehension simply cannot do the study, and that
 essentially never happens because people know what they signed up for when they
 come to the lab. The mechanical consequence — why it is a hard gate rather than
@@ -655,8 +655,23 @@ The two-column split is what keeps that legible in the data:
 * the event-id dedup (`tab_monitor_focus_event_ids`) is shared across both, so one real
   focus loss is never counted in both columns.
 
-The full reasoning lives at `common._apply_focus_loss`; the per-phase wiring
-at `core/participant_tab_monitor.py`.
+The full reasoning lives at the block comment above `common.derive_tab_monitor_flag`; the counting core
+at `aidetection/triggers.apply_tab_loss`; the per-phase wiring at
+`core/participant_tab_monitor.py`.
+
+**WHAT COUNTS CHANGED ON 2026-12-07 (Julian): only a HIDDEN tab.** A violation
+is a departure held past `tab_monitor_threshold_ms` (4 s) **with the tab
+hidden** (`visibilitychange`). A focus loss while the tab stays visible (a
+browser side panel such as Claude in Chrome, a second screen, an OS dialog)
+used to count too; it now counts in `screen_side_panel_count` only and never
+warns or removes. So `tab_monitor_*` from sessions before and after that date
+do not pool without care: before, they also contain visible-tab focus losses.
+The monitor is now the screen recorder's tab trigger (`aidetection/README.md`,
+"The screen recorder"); it is armed by "I agree" on the agreement page (the
+server's `tab_monitor_agreed` stamp). Every column here is written exactly as
+before (an equivalence test holds the old code), with one fix: after
+record-only losses (`tab_observed_count`) `tab_monitor_focus_losses_missed_at_least`
+no longer reports a false drop.
 
 ### `tab_monitor_flag` — the column to sort when you want the attention cases
 
@@ -745,10 +760,12 @@ before this change, still open) is counted as before. Sessions run before
 ### Passive focus trace (`main.Player.focus_trace_*`) — MEASUREMENT, not the tab monitor
 
 Added **2026-08-18**, ported net-new from `exp_pilots` (`focus_trace.js`). Two
-per-round `main.Player` columns, filled by hidden fields on the task page's own
-form (the `client_ms` mechanism, never a side request), collected only when the
+per-round `main.Player` columns, collected only when the
 **`telemetry_focus_trace`** flag is on. Both `blank=True`; read with
-`field_maybe_none`, never bare.
+`field_maybe_none`, never bare. **Since 2026-12-07 derived on the server** from
+the screen recorder's stream of the task page load that submitted (the stream
+rides the page's own POST), by the same rules as the old `focus_trace.js` and
+its two hidden inputs, which are gone.
 
 | Column | Type | Units | Meaning |
 |--------|------|-------|---------|
@@ -759,18 +776,14 @@ form (the `client_ms` mechanism, never a side request), collected only when the
 never ran posts both empty; the columns read NULL and the round still submits.
 Do not read a NULL as "never left" — it is "not measured".
 
-> **THIS IS NOT THE TAB MONITOR, AND CHANGES NOTHING ABOUT IT.** The
-> disqualification machinery (`tab_monitor_*`, above) is untouched:
-> `focus_trace.js` is a SEPARATE OBSERVER — its own file, its own state; it adds
-> only its own DOM listeners, never calls `liveSend` or `preventDefault`, never
-> reads or writes any tab-monitor variable, and never reports to the server
-> outside the page's own form post. So violation counting, the warning
-> thresholds and the route to the ending behave exactly as before (proven end to
-> end in `scripts/tests/focus_trace_test.py`). **The two also MEAN different
-> things:** `tab_monitor_focus_loss_count` counts only departures longer than
-> `tab_monitor_threshold_ms` on *monitored pages* for a participant who *armed*
-> the monitor; `focus_trace_departures` counts **every** departure on the task
-> screen regardless of length or arming. A participant can have
+> **THIS IS NOT THE TAB MONITOR, AND CHANGES NOTHING ABOUT IT.** The two are
+> read from the same stream since 2026-12-07 but never write each other's
+> columns (proven in `scripts/tests/focus_trace_test.py`). **The two MEAN
+> different things:** `tab_monitor_focus_loss_count` counts only departures longer than
+> `tab_monitor_threshold_ms` with the tab *hidden* on *monitored pages* for a
+> participant who *armed* the monitor; `focus_trace_departures` counts **every**
+> departure (window blur or hidden tab) on the task screen regardless of length
+> or arming. A participant can have
 > `focus_trace_departures > 0` with `tab_monitor_focus_loss_count = 0`.
 
 ---
@@ -861,7 +874,7 @@ record it in the Analyst quick start's exclusions.
 
 ---
 
-## AI detection (`aidetection/`, 2026-12-06 / 2026-12-07): AI-panel markers, AI notice and tick, self-report, page watch, page trace, attestation, DOT-BI retry, decoy split, tab record-only
+## AI detection (`aidetection/`, 2026-12-06 / 2026-12-07): the screen recorder, AI-panel markers, AI notice and tick, self-report, page watch, page trace, attestation, DOT-BI retry, decoy split, tab record-only
 
 Ported from the Experts study. **Every module is OFF by default but the
 attestation buttons** (`ai_attest_buttons='hidden'`, which records nothing): a
@@ -871,12 +884,34 @@ exist but stay empty). Switches, cost and evidence per module:
 `aidetection/README.md`. The session config says what ran: `ai_agent_marker`,
 `ai_agent_marker_pre_agreement`, `ai_notice`, `ai_notice_mode`, `ai_notice_tick`,
 `ai_self_report`, `page_watch`, `page_trace`, `ai_attest_buttons`, `attest_pages`,
-`dotbi_retry`, `welcome_decoy`, `welcome_decoy_armed`, `tab_record_only`.
+`dotbi_retry`, `welcome_decoy`, `welcome_decoy_armed`, `tab_record_only`,
+`screen_recorder`, `trigger_tab`.
+
+**The screen recorder (2026-12-07; on in both recruitment profiles).** One
+script records, on every page, what happens to the page as a WINDOW: window
+blur / focus, tab hidden / visible, threshold departures, the pointer leaving
+by an edge, viewport / screen changes, the four AI-panel markers and foreign
+DOM nodes, the page exit. Never keys, values, clicks or positions inside the
+page. Triggers on top decide (levels `off` / `record` / `warn` / `remove`;
+`warn` never removes): the **tab** trigger (the tab monitor's columns, a
+hidden tab only), the **side-panel** trigger (record-only) and the **AI-panel
+marker** trigger. Unarmed triggers (the lab; the pages before the agreement)
+still evaluate at `record`, so the "would have fired" columns below are filled
+for every participant whose session ran the recorder.
 
 | Column | Values | Meaning |
 |---|---|---|
-| `agent_marker_count` | blank · integer | Distinct showings of an AI-assistant DOM marker counted for this participant (warn / exclude: warnings; record: detections). A reload while the panel stays open is the same showing. Blank = the module was off (or nothing was ever reported). |
-| `agent_marker_log` | blank · list | One entry per event: `event_id`, `phase` (`shown` / `cleared` / `stuck` / `reload` / `appear` / `disappear`), `marker` (`codex_overlay`, `codex_favicon`, `codex_sidebar`, `claude_icon`), `ms` (since page load), `client_t`, `page_index`, `page`, `app`, `round`, `mode` (what applied: `record` on outro pages and on a page where `stuck` was logged; `pre_agreement` on a `before` page with `ai_agent_marker_pre_agreement` on: never counted), `ts` (server time), `counted`. Capped at 300 entries, first kept. |
+| `screen_log` | blank · dict | The raw stream, one record per page LOAD, key `app/Page#index` (`@n` for the n-th load): `{page, app, round, pi, load, rx, sq, ev}`. `ev` = events `[t, kind, ...]`, `t` ms since that load: `L` load (window, screen, viewport, visible, focused, pointer over), `B`/`F` window blur/focus (`B` with `'g'` = within the in-page click guard), `H`/`V` tab hidden/visible, `D` departure past the threshold (`[t,'D',id,ms,'h' hidden \| 'b' tab visible,client count]`), `O`/`I` pointer out by edge `r`/`l`/`t`/`b` / back in, `R`/`S` viewport / screen change, `M+`/`M-` marker appeared/gone, `MS`/`MC`/`MK`/`MR` marker showing started/cleared/stuck/reload pressed, `J` foreign DOM node, `X` page exit, `Z` events over the cap, `T` a trigger's decision (server: `[t,'T',trigger,level,action,epoch]`). `rx` = channels that brought it (`live`, `form`, `beacon`). Caps: 400 events per load, ~300 kB per participant (`participant_extra['screen_log_dropped']`). In the raw export (and Download data, SENSITIVE); `format_session_data.py` blanks it (the `screen_*` columns are its readable form). |
+| `screen_tab_count` | blank · integer | Departures past `tab_monitor_threshold_ms` with the tab HIDDEN, on every page (the `before` pages included), armed or not: what the tab trigger fired or would have fired on. Differs from `tab_monitor_focus_loss_count` + `_outro` + `tab_observed_count` by the losses on unmonitored pages and those while the warning modal was open. |
+| `screen_side_panel_count` | blank · integer | Departures past the threshold with the tab VISIBLE (focus in a browser side panel, another window on a second screen, an OS dialog): the side-panel trigger, RECORD-ONLY (never warns, never removes). Before 2026-12-07 these counted as tab-monitor violations. |
+| `screen_right_exits` | blank · integer | Pointer exits by the right edge of the page. |
+| `screen_viewport_shrinks` | blank · integer | The page narrowed by >= 200 px while the outer window kept its width (a browser panel opened). Also fires on some window snapping; read with the next column. |
+| `screen_side_panel` | blank · `''` · `suspect` | `suspect` when one page load has a viewport shrink AND a visible-tab focus loss or a right-edge exit. A reading for analysis, never a verdict; record-only until lab data shows the human rate. |
+
+| Column | Values | Meaning |
+|---|---|---|
+| `agent_marker_count` | blank · integer | Distinct showings of an AI-assistant DOM marker counted for this participant (warn / remove / exclude: warnings; record: detections). A reload while the panel stays open is the same showing. Blank = the module was off (or nothing was ever reported). |
+| `agent_marker_log` | blank · list | One entry per event: `event_id`, `phase` (`shown` / `cleared` / `stuck` / `reload` / `appear` / `disappear`), `marker` (`codex_overlay`, `codex_favicon`, `codex_sidebar`, `claude_icon`), `ms` (since page load), `client_t`, `page_index`, `page`, `app`, `round`, `mode` (what applied: `record` on outro pages and on a page where `stuck` was logged; `pre_agreement` on a `before` page: never counted; since 2026-12-07 on every `before` page whenever the marker trigger is not `off`, before that only with `ai_agent_marker_pre_agreement` on), `ts` (server time), `counted`. Capped at 300 entries, first kept. |
 | `agent_marker_disqualified` | blank · `True` | Removed by the marker rule; `exit_code` is `-9`. |
 | `participant_extra['agent_marker_stale']` | list | Marker reports from a stale tab (another page index): logged, never counted. |
 | `page_watch` | blank · dict | The page watch recorder (`page_watch` on): one snapshot per page LOAD (every page, the `before` pages included), key `app/Page#index` (`@n` for the n-th load of the same page): window and screen sizes and changes, focus departures, pointer presence and sampled path, clicks with hold times, hand-back timing (first input, idle gaps, submit), injected DOM nodes (browser extensions). Never key identities, field values or clipboard contents. `rx` says which channel brought it (`live`, `form` = the final snapshot on the page's own POST, `beacon`). Can be a few hundred kB per participant. `participant_extra['page_watch_dropped']` counts snapshots dropped by the size caps. |
@@ -885,15 +920,15 @@ exist but stay empty). Switches, cost and evidence per module:
 | `before.Player.ai_agree` | blank · `True` | The AI tick (`ai_notice_tick` on): the participant ticked "I will not use AI assistance ..." on the agreement page (or the ID page when no agreement page is shown). Required where shown, so a participant past that page has `True`; blank everywhere it was not shown. |
 | `bot_dotbi_variant` | blank · opaque id | `dotbi_retry` on: the DOT-BI variant of the last graded try (`dotbi_01` ... `dotbi_15`, never the answer). |
 | `bot_dotbi_log` | blank · list | `dotbi_retry` on: one `{t, variant, answer, ms, correct}` per graded try (at most 2). `bot_dotbi_passed` = any try right; `bot_dotbi_attempts` = 1 or 2. Off: blank, and `bot_dotbi_attempts` is 0 or 1 as before. |
-| `tab_observed_count` | blank · integer | A record-only session (**every lab session since 2026-12-07**, or `tab_record_only` on): focus losses held past `tab_monitor_threshold_ms` on the intro / main pages, recorded and never counted toward removal (not in `tab_monitor_focus_loss_count`). `tab_monitor_flag` is then `observed` and `tab_monitor_where` names the pages under `task`. |
+| `tab_observed_count` | blank · integer | A record-only session (**every lab session since 2026-12-07**, or `tab_record_only` on, or a Prolific participant who reached a task page without the agreement stamp): hidden-tab departures held past `tab_monitor_threshold_ms` on the intro / main pages, recorded and never counted toward removal (not in `tab_monitor_focus_loss_count`). `tab_monitor_flag` is then `observed` and `tab_monitor_where` names the pages under `task`. |
 | `tab_observed_log` | blank · list | Same sessions: `{page, app, round, page_index, ts}` per recorded loss. |
 | `outro.Player.ai_self_report` | blank · `no` · `yes_helped` · `yes_did` · `prefer_not` | The end-of-study question (`ai_self_report` on, completers only, the page before Results): did an AI assistant or browser agent read, answer or click anything for you. Required when shown; never affects payment. `yes_helped` / `yes_did` admit AI use (`aiselfreport.ADMITS`): a candidate pre-registered exclusion. |
 
-**THE LAB IS RECORD-ONLY (since 2026-12-07, `aidetection/labrecord.py`).** A lab
+**THE LAB IS RECORD-ONLY (since 2026-12-07, the lab cap in `aidetection/triggers.py`).** A lab
 session runs the tab monitor (no agreement page, record-only), the focus trace,
 the AI-panel marker watch in `record` (also on the `before` pages), page watch,
 page trace and the hidden AI note; nothing is shown and nobody is removed, even
-if a lab config says `warn` / `exclude` (logged as `record`) or switches the
+if a lab config says `warn` / `remove` / `exclude` (logged as `record`) or switches the
 tick on (never rendered: `before.Player.ai_agree` stays blank in the lab). So
 in lab data `agent_marker_count` counts detections, never warnings, and
 `tab_observed_count` / `tab_monitor_flag = observed` are the human

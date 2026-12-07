@@ -13,11 +13,11 @@
    2. Page watch (page_watch): the every-page recorder, record-only.
       Per-page trace (page_trace, iteration 2): per-field input detail on
       every page, record-only.
-   3. AI-panel markers (ai_agent_marker not 'off'): the watcher script. It runs
-      only where the server put js_vars.AGENT_MARKER (the monitored pages,
-      aidetection/agentmarker.js_vars, and the `before` pages while
-      ai_agent_marker_pre_agreement is on: hooks.page_context); elsewhere it
-      loads and does nothing. #}
+   3. The screen recorder (screenrec.js: the tab monitor, the focus trace's
+      events, the AI-panel marker watch): loaded where the server put
+      js_vars.SCREENREC (the monitored pages through
+      core/common.monitor_js_vars*, the `before` pages through
+      hooks.page_context, which sets `screenrec_on`). #}
 {% if is_defined('session.config.ai_notice') and session.config.ai_notice %}
 <style>
     /* EXCEPTION (aidetection): the screen-reader-only clip lives with the one
@@ -43,6 +43,6 @@
 {% if is_defined('session.config.page_trace') and session.config.page_trace %}
 <script src="{% static 'aidetection/pagetrace.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% endif %}
-{% if is_defined('session.config.ai_agent_marker') and session.config.ai_agent_marker and session.config.ai_agent_marker != 'off' %}
-<script src="{% static 'aidetection/agentwatch.js' %}?v={{ C.STATIC_VERSION }}"></script>
+{% if is_defined('screenrec_on') and screenrec_on %}
+<script src="{% static 'aidetection/screenrec.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% endif %}

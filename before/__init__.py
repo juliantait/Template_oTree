@@ -504,7 +504,7 @@ class startpage(Page):
         return aidetection_hooks.page_context(self, super().get_context_data(**context))
 
     def post(self):
-        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
+        aidetection_hooks.page_post(self)   # page watch / page trace / screen recorder: the final batches on the POST
         return super().post()
 
     @staticmethod
@@ -586,7 +586,7 @@ class welcome(Page):
         page's own GET; this reads the RECORD, exactly like everything else
         downstream.
         """
-        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
+        aidetection_hooks.page_post(self)   # page watch / page trace / screen recorder: the final batches on the POST
         try:
             if common.is_screened_out(self.participant):
                 return self.get()
@@ -658,8 +658,8 @@ class welcome(Page):
         if _flag(player, 'telemetry_device_capture'):
             v['DEVICE_UA_RULES'] = common.device_ua_rules()
         # BEHAVIOUR CAPTURE config for the shared telemetry_capture.js: it reads
-        # its target hidden-field name from here (like tab_monitor.js reads
-        # TAB_MONITOR_CONFIG and device_capture.js reads DEVICE_UA_RULES — one
+        # its target hidden-field name from here (like screenrec.js reads
+        # SCREENREC and device_capture.js reads DEVICE_UA_RULES — one
         # pattern, no private copies). The welcome page has no per-control
         # structure to name, so no `fields`.
         if _flag(player, 'telemetry_behaviour_capture'):
@@ -874,9 +874,13 @@ class ConfirmProlificID(devicelock.DeviceLockedPage):  # after consent: under th
 class TabMonitorAgree(devicelock.DeviceLockedPage):  # after consent: under the device lock
     """Arms the tab-switch monitor. Shown only when `tab_monitor` is on.
 
-    On submit the template sets `sessionStorage.tabMonitorAgreed = '1'`; the
-    monitor JS (`_static/global/js/tab_monitor.js`) stays dormant until
-    that flag is set, so this page marks exactly where monitoring begins — and
+    "I agree" ARMS the tab trigger: since 2026-12-07 the server's stage stamp
+    `tab_monitor_agreed` (written in before_next_page below) is what the
+    trigger engine reads (aidetection/triggers.tab_armed); the template still
+    sets `sessionStorage.tabMonitorAgreed = '1'` for a page left open on the
+    old cached tab_monitor.js (one release). The screen recorder RECORDS on
+    every page; this page marks exactly where the tab trigger may warn and
+    remove — and
     since 2026-08-13 everything after it really IS monitored by default
     (participant_tab_monitor.MonitoredPage: intro and main eject at the
     threshold, outro records only — see core/participant_tab_monitor.py). Between
@@ -913,9 +917,9 @@ class TabMonitorAgree(devicelock.DeviceLockedPage):  # after consent: under the 
 
     The `tab_monitor` gate IS kept. THE LAB NEVER SEES THIS PAGE (Julian,
     2026-12-07, superseding "the two belong together"): the lab profile now
-    runs the monitor RECORD-ONLY and invisibly (aidetection/labrecord.py), so
-    there is nothing to agree to; the monitor arms itself there without this
-    page (aidetection/tabrecord.js_vars). Only Prolific sessions show it.
+    runs the monitor RECORD-ONLY and invisibly (aidetection/triggers.py: the
+    lab cap; nothing is armed in the lab), so there is nothing to agree to.
+    Only Prolific sessions show it.
     """
     template_name = 'before/tab_monitor_agree.html'
     # AI DETECTION: the AI tick (aidetection/aitick.py; no field unless
@@ -937,7 +941,7 @@ class TabMonitorAgree(devicelock.DeviceLockedPage):  # after consent: under the 
         # No monitor, no agreement to take: the page exists only to arm it.
         if not _flag(player, 'tab_monitor'):
             return False
-        if aidetection_hooks.tab_agreement_skipped(player):   # lab: record-only, no agreement (aidetection/labrecord.py)
+        if aidetection_hooks.tab_agreement_skipped(player):   # lab: record-only, no agreement (aidetection/triggers.py)
             return False
         # And never for somebody on their way to an ending — a participant who
         # declined consent, or whom the device gate screened out, must not be

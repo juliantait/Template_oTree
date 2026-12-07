@@ -29,18 +29,19 @@ session (module off) inherits all of this and none of it does anything.
 THE FOUR PIECES TRAVEL TOGETHER — the partial wiring that caused the original
 gap is the failure mode this file exists to prevent:
 
-  1. `live_method`  — the server-authoritative violation counter
-                      (common.focus_live_method / _outro), reached through
-                      the shared live channel (core/livechannel.py:
-                      registered message types are answered first);
-  2. `js_vars`      — the client thresholds (common.monitor_js_vars / _outro;
-                      {} when the module is off, and the client REQUIRES them
-                      — no defaults fallback in the JS);
-  3. the script     — tab_monitor.js, shipped to EVERY page through
-                      css_bundle.html -> tabmonitor_assets.html (no
-                      per-template include to forget), emitted only when the
-                      module is on, and inert without (2);
-  4. the stylesheet — tabmonitor.css, same route.
+  1. `live_method`  — the shared live channel (core/livechannel.py) FIRST:
+                      the screen recorder's 'screenrec' batches go to
+                      aidetection/screenrec.py and its trigger engine
+                      (aidetection/triggers.py: the tab counting core); then
+                      the old 'focus_loss' message (common.focus_live_method /
+                      _outro, a one-release shim for the old cached script);
+  2. `js_vars`      — the recorder's config SCREENREC (common.monitor_js_vars
+                      / _outro; {} when nothing runs, and the client REQUIRES
+                      it — no defaults fallback in the JS);
+  3. the script     — _static/aidetection/screenrec.js (since 2026-12-07; it
+                      replaced tab_monitor.js), shipped through css_bundle.html
+                      -> aidetection/html/assets.html wherever (2) is present;
+  4. the stylesheet — tabmonitor.css, linked from css_bundle.html.
 
 TWO PHASES, ONE DELIBERATE ASYMMETRY (same monitor, same counting, different
 consequence — the full why is at common._apply_focus_loss):
@@ -96,10 +97,13 @@ def _with_livechannel(monitor_handler):
 # pass while they read it again) reaches the participant's CURRENT row, and its
 # focus losses COUNTED against them. A focus loss in such a tab is not even a
 # departure from the study: it fires when they leave the old tab, typically to
-# go BACK to the live one. tab_monitor.js now sends the page index the tab was
-# rendered at (TAB_MONITOR_CONFIG.page_index, from common._monitor_js_vars); a
-# report naming another index is NOT counted, in either phase, and is logged in
-# participant_extra['tab_monitor_stale'] (capped, first entry kept).
+# go BACK to the live one. The browser sends the page index the tab was
+# rendered at (SCREENREC.pi since 2026-12-07; the old tab_monitor.js sent
+# TAB_MONITOR_CONFIG.page_index); a report naming another index is NOT
+# counted, in either phase, and is logged in
+# participant_extra['tab_monitor_stale'] (capped, first entry kept). The
+# screen recorder's batches are checked in aidetection/triggers.evaluate;
+# drop_stale below handles the old 'focus_loss' message (one release).
 #
 # THE STALE TAB IS NOT TOLD: oTree sends a live reply only to the sockets of the
 # participant's CURRENT page index (otree/live.py _live_send_back), so a reply

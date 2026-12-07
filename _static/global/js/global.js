@@ -4,6 +4,26 @@
     // on load, is no longer needed and was removed along with its call sites;
     // the other cookie helpers had already been removed by an earlier review.)
 
+    // A RELOAD MUST NEVER RE-POST THE FORM (2026-12-07; the lab quiz's
+    // "Re-read the instructions" sent its POST twice on Enter, enter_key_test).
+    // A page oTree re-renders after a rejected submit (a wrong quiz answer, a
+    // missing field) is the RESPONSE TO A POST, and reloading it re-sends that
+    // POST. oTree reloads a page by itself: its auto-advance socket
+    // (otree/js/page-websocket-redirect.js) calls location.reload() when it
+    // connects and finds the participant already past this page, which is
+    // exactly the case when the participant submits before that socket has
+    // connected (a fast Enter; the more scripts the page loads, the wider the
+    // window). The reload then re-POSTs the previous answers on top of the
+    // submit that already went through. Replacing the history entry with
+    // itself turns it into a plain GET entry: a reload (oTree's, or F5) asks
+    // for the page again instead of re-submitting, and oTree's GET lands on
+    // the page the participant is really on. Same URL, nothing else changes.
+    try {
+        if (window.history && typeof window.history.replaceState === 'function') {
+            window.history.replaceState(window.history.state, '', window.location.href);
+        }
+    } catch (e) { /* never block a page */ }
+
     // Helper to set hidden form values
     function setValue(id, val) {
         const el = document.getElementById(id);
@@ -44,9 +64,9 @@
         if (typeof fill === 'function') { fill(); }
         // ⚠ form.submit() DOES NOT FIRE SUBMIT EVENT LISTENERS. Anything doing
         // real work in a 'submit' handler is skipped, silently, with no error:
-        //   * tab_monitor.js's markNavigatingAway — the flag that stops a
-        //     navigation being counted as a tab-monitor violation (it is also
-        //     set by beforeunload/pagehide, so today that one is covered twice);
+        //   * (the screen recorder, screenrec.js, hooks form.submit() itself
+        //     through the shared HTMLFormElement.prototype.__traceHooks, so its
+        //     page-exit event and form channel survive a form.submit());
         //   * main/game.html's client_ms timing listener, which fills its hidden
         //     field ON SUBMIT — bypassed, it posts empty and the telemetry is
         //     just missing for that participant.

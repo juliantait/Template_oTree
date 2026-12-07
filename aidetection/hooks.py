@@ -4,7 +4,8 @@ templates call.
 Every place where aidetection plugs into the template calls ONE function here,
 so the template files carry one line each and every decision stays in this
 folder. Importing this module registers the live message types
-('agent_marker', 'pagewatch', 'pagetrace') on core/livechannel.py;
+('screenrec', 'agent_marker' (old pages, one release), 'pagewatch', 'pagetrace')
+on core/livechannel.py;
 core/common.py imports it, so every worker process has them.
 
 All OFF by default (the attestation buttons excepted, default 'hidden': see
@@ -24,11 +25,11 @@ here returns the value that changes nothing.
   page_post(page)                the same three classes' post(): the form channel
                                  of the page watch and the page trace
   before_live                    live_method of every `before` page
-  tab_record_only / tab_observe / tab_observed
-                                 core/common.py tab monitor (record-only switch;
-                                 also every lab session, labrecord.py)
   tab_agreement_skipped          before.TabMonitorAgree.is_displayed (lab: no
-                                 agreement page, the monitor records only)
+                                 agreement page, nothing armed)
+  iteration 3 (the screen recorder, screenrec.py + triggers.py)
+  focus_trace(player)            main.GameStart.before_next_page: the focus
+                                 trace derived from the stream
   welcome_decoy_active / _armed  before.welcome (decoy split)
   dotbi_variant / dotbi_template_vars / dotbi_retry_message / dotbi_passed
                                  before.DotBiGate (retry + variant log)
@@ -41,7 +42,7 @@ NEVER RAISES into a page.
 import json
 
 from aidetection import (agentmarker, aitick, attest, decoy, dotbi_retry, pagetrace,
-                         pagewatch, tabrecord)
+                         pagewatch, screenrec, triggers)
 
 DQ_CAUSE = agentmarker.DQ_CAUSE
 
@@ -54,15 +55,11 @@ return_code_key = 'prolific_bot_return_code'
 
 def js_vars(player, ejects):
     """js_vars pieces for this monitored page: {} when every module is off.
-    Plus TAB_MONITOR_ARMED in the lab (tabrecord.js_vars: no agreement page
-    to arm the record-only monitor)."""
+    SCREENREC (the screen recorder's config: what it records, what the tab
+    and marker triggers may show here)."""
     out = {}
     try:
-        out.update(agentmarker.js_vars(player, ejects))
-    except Exception:
-        pass
-    try:
-        out.update(tabrecord.js_vars(player))
+        out.update(screenrec.js_vars(player, 'eject' if ejects else 'outro'))
     except Exception:
         pass
     return out
@@ -75,9 +72,11 @@ def removed(participant):
 
 
 def install_routes():
-    """The page watch's and the page trace's beacon routes. Never raises."""
+    """The page watch's, the page trace's and the screen recorder's beacon
+    routes. Never raises."""
     out = pagewatch.install_beacon_route_or_note()
     pagetrace.install_beacon_route_or_note()
+    screenrec.install_beacon_route_or_note()
     return out
 
 
@@ -154,25 +153,35 @@ def page_context(page, context):
         if getattr(type(page), 'live_method', None) is before_live:
             on = before_live_on(page)
             context['has_live_method'] = on
-            if on:
-                extra = agentmarker.js_vars_before(page.player)
-                if extra:
-                    from otree.common2 import json_dumps
-                    try:
-                        base = json.loads(context.get('js_vars') or '{}') or {}
-                    except Exception:
-                        base = {}
-                    if isinstance(base, dict):
-                        base.update(extra)
-                        context['js_vars'] = json_dumps(base)
+            extra = {}
+            # the screen recorder runs on the `before` pages with or without
+            # their socket (form + beacon carry it when there is none)
+            extra.update(screenrec.js_vars(page.player, 'before'))
+            if extra:
+                from otree.common2 import json_dumps
+                try:
+                    base = json.loads(context.get('js_vars') or '{}') or {}
+                except Exception:
+                    base = {}
+                if isinstance(base, dict):
+                    base.update(extra)
+                    context['js_vars'] = json_dumps(base)
+        # screenrec.js is loaded only where the server configured it
+        # (aidetection/html/assets.html reads this)
+        context['screenrec_on'] = '"SCREENREC"' in str(context.get('js_vars') or '')
     except Exception:
         pass
     return context
 
 
 def page_post(page):
-    """post() hook: store the final page-watch / page-trace snapshot that
-    rode this POST, BEFORE oTree handles the form. Never raises."""
+    """post() hook: store the final page-watch / page-trace snapshot and the
+    screen recorder's unsent batches that rode this POST, BEFORE oTree handles
+    the form. Never raises."""
+    try:
+        screenrec.store_post(page)
+    except Exception:
+        pass
     try:
         pagewatch.store_from_post(page)
     except Exception:
@@ -183,23 +192,33 @@ def page_post(page):
         pass
 
 
-# ---- tab_record_only (tabrecord.py) ------------------------------------------
+# ---- the focus trace from the stream (screenrec.py) ---------------------------
 
-def tab_record_only(player):
-    return tabrecord.on(player)
+def focus_trace(player):
+    """main.GameStart.before_next_page (telemetry_focus_trace on): the
+    passive focus trace of this task page, derived from the stream of the
+    load that submitted (screenrec.focus_trace: the old focus_trace.js rules)
+    into main.Player.focus_trace_departures / _unfocused_ms. Left blank when
+    no event of the page arrived (no JavaScript), as the old hidden inputs
+    were. Never raises."""
+    try:
+        dep, ms = screenrec.focus_trace_for_page(player)
+        if dep is not None:
+            player.focus_trace_departures = min(int(dep), 10_000)
+            player.focus_trace_unfocused_ms = float(ms)
+    except Exception:
+        pass
 
 
-def tab_observe(player, data):
-    return tabrecord.observe(player, data)
-
-
-def tab_observed(pvars):
-    return tabrecord.observed(pvars)
-
+# ---- the tab trigger (triggers.py) ---------------------------------------------
 
 def tab_agreement_skipped(player):
-    """before.TabMonitorAgree.is_displayed: False in the lab (labrecord.py)."""
-    return tabrecord.agreement_skipped(player)
+    """before.TabMonitorAgree.is_displayed: False in the lab (nothing is armed
+    there, so there is nothing to agree to; triggers.tab_agreement_skipped)."""
+    try:
+        return triggers.tab_agreement_skipped(player.session.config)
+    except Exception:
+        return False
 
 
 # ---- welcome decoy split (decoy.py) ------------------------------------------

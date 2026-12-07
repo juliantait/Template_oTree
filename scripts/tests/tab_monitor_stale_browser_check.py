@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""STALE TABS, the browser half: tab_monitor.js really sends the page index it
-was rendered at (real prodserver, real Chromium). The server half is
+"""STALE TABS, the browser half: the screen recorder (screenrec.js, which
+replaced tab_monitor.js on 2026-12-07) really sends the page index it was
+rendered at (real prodserver, real Chromium). The server half is
 scripts/tests/tab_monitor_stale_test.py.
 
-  1  on a monitored intro page, a focus loss (the tab hidden past the
-     threshold) is reported over liveSend with `page_index` equal to the page's
-     TAB_MONITOR_CONFIG.page_index and to the index in the page's URL.
+  1  on a monitored intro page, a tab loss (the tab hidden past the
+     threshold, a `D` event) is reported over liveSend in a batch whose `pi`
+     equals the page's SCREENREC.pi and the index in the page's URL.
 
 Run (needs Playwright, requests and oTree):
     python scripts/tests/tab_monitor_stale_browser_check.py
@@ -60,7 +61,7 @@ def main():
     try:
         server.start()
         # The lab's other recorders off (on in the lab profile since
-        # 2026-12-07, aidetection/labrecord.py): they report over liveSend
+        # 2026-12-07, the lab cap in aidetection/triggers.py): they report over liveSend
         # too, and this check captures the tab monitor's messages alone.
         sess = api_session(server, 'test', 1, tab_monitor=True, tab_monitor_threshold_ms=400,
                            tab_monitor_overlay_delay_ms=100, tab_monitor_max_violations=9,
@@ -76,15 +77,17 @@ def main():
             section('1. a focus loss carries the page index')
             page.goto(url)
             page.wait_for_load_state('load')
-            cfg_index = page.evaluate('js_vars.TAB_MONITOR_CONFIG && js_vars.TAB_MONITOR_CONFIG.page_index')
-            check(cfg_index == url_index, f'TAB_MONITOR_CONFIG.page_index {cfg_index} == URL index {url_index}')
+            cfg_index = page.evaluate('js_vars.SCREENREC && js_vars.SCREENREC.pi')
+            check(cfg_index == url_index, f'SCREENREC.pi {cfg_index} == URL index {url_index}')
             page.evaluate(HIDE_AND_CAPTURE)
             page.wait_for_timeout(900)
             sent = page.evaluate('window.__sent')
-            check(len(sent) == 1 and sent[0].get('type') == 'focus_loss',
-                  f'one focus loss reported ({sent})')
-            check(bool(sent) and sent[0].get('page_index') == cfg_index,
-                  f"the report carries page_index {sent[0].get('page_index') if sent else None} == {cfg_index}")
+            ds = [(m, e) for m in sent if m.get('type') == 'screenrec'
+                  for e in (m.get('ev') or []) if e[1] == 'D']
+            check(len(ds) == 1 and ds[0][1][4] == 'h',
+                  f'one hidden-tab departure reported ({[e for _, e in ds]})')
+            check(bool(ds) and ds[0][0].get('pi') == cfg_index,
+                  f"the batch carries pi {ds[0][0].get('pi') if ds else None} == {cfg_index}")
             ctx.close()
             browser.close()
     finally:

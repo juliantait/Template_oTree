@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """AI-PANEL MARKERS, the browser half (aidetection/agentmarker.py +
-_static/aidetection/agentwatch.js): real prodserver on a throwaway copy, real
+the screen recorder's `ai` section, _static/aidetection/screenrec.js, since
+2026-12-07; was agentwatch.js): real prodserver on a throwaway copy, real
 Chromium. The server half is scripts/tests/aidetection_test.py.
 
 The markers an agent extension adds are injected into the page by the test
 (the same nodes the Experts report saw: Claude's SVG data-URI icon link,
 ChatGPT agent's #codex-agent-overlay-root).
 
-  WARN  1 a Grammarly-like extension node does NOT trigger anything;
+  REMOVE (the old 'warn' level; 'warn' never removes since 2026-12-07)
+        1 a Grammarly-like extension node does NOT trigger anything;
         2 a Claude icon link opens the overlay (title, text, and the "If this
           happens again" line because the next showing removes), without
           locking the page's scroll; the server counted 1;
@@ -91,7 +93,7 @@ def main():
     try:
         server.start()
         warn_sess = api_session(server, 'prolific', 1, bot_detection=False, tab_monitor=True,
-                                ai_agent_marker='warn')
+                                ai_agent_marker='remove')
         rec_sess = api_session(server, 'prolific', 1, bot_detection=False, tab_monitor=True,
                                ai_agent_marker='record')
         wcode = participant_codes(server, warn_sess)[0]
@@ -108,8 +110,8 @@ def main():
                 section('WARN: the overlay, the count, cleared, the removal')
                 page.goto(wurl)
                 page.wait_for_load_state('networkidle')
-                check(page.evaluate('() => !!window.__agentwatch && window.__agentwatch.mode') == 'warn',
-                      'agentwatch.js runs in warn mode on the monitored page')
+                check(page.evaluate('() => !!window.__screenrec && window.__screenrec.marker') == 'remove',
+                      'screenrec.js runs the marker trigger at remove on the monitored page')
                 page.evaluate(ADD_GRAMMARLY)
                 time.sleep(1.5)
                 check(page.locator(OVERLAY).count() == 0, '1 a Grammarly-like extension node triggers nothing')

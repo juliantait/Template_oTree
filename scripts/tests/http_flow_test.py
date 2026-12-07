@@ -258,7 +258,9 @@ def main():
     results['prolific+empty-hidden'] = walk(
         base, 'prolific',
         overrides={'is_mobile': '', 'device_info_json': '', 'client_ms': '',
-                   # The passive focus trace's hidden fields, submitted EMPTY —
+                   # The passive focus trace's old hidden fields (gone since
+                   # 2026-12-07: derived from the screen recorder's stream; an
+                   # override for an absent input is ignored), submitted EMPTY —
                    # a participant whose JS never ran. field_maybe_none must keep
                    # the task submit off the TypeError that a bare null read is.
                    'focus_trace_departures': '', 'focus_trace_unfocused_ms': ''},

@@ -250,5 +250,5 @@ class DeviceLockedPage(Page):
         return aidetection_hooks.page_context(self, super().get_context_data(**context))
 
     def post(self):
-        aidetection_hooks.page_post(self)   # page watch / page trace final snapshot
+        aidetection_hooks.page_post(self)   # page watch / page trace / screen recorder: the final batches on the POST
         return super().post()

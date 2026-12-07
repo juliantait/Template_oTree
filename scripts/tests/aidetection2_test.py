@@ -139,8 +139,9 @@ def test_off(client):
 
     s, codes = session(1, tab_monitor=True, pilot_feedback=True)
     resp, seen = walk_to(client, codes[0], 'quiz')
-    jv = js_vars(dict(seen)['instructing']).get('TAB_MONITOR_CONFIG') or {}
-    check(jv.get('ejects') is True, f'the tab monitor still ejects on intro ({jv.get("ejects")})')
+    jv = ((js_vars(dict(seen)['instructing']).get('SCREENREC') or {}).get('trig') or {}).get('tab') or {}
+    check(jv.get('ui') is True and jv.get('level') == 'remove',
+          f'the tab monitor still ejects on intro ({jv})')
     check(_hidden_attest_ok(resp.text, 'answer'), 'quiz Next: reads "Next", attestation in aria-label / data-attest')
     first_seen = dict(seen)
     resp, seen = walk_to(client, codes[0], 'GameStart', start=client.post(path_of(resp), data=payload_for('quiz'),
@@ -335,13 +336,15 @@ def test_tab_record_only(client):
     s, codes = session(1, tab_monitor=True, tab_record_only=True)
     code = codes[0]
     resp, _ = walk_to(client, code, 'instructing')
-    jv = js_vars(resp.text).get('TAB_MONITOR_CONFIG') or {}
-    check(jv.get('ejects') is False, f'the browser is told the page does not eject ({jv.get("ejects")})')
-    mx = int(jv.get('max_violations') or 3)
+    sr = js_vars(resp.text).get('SCREENREC') or {}
+    jv = (sr.get('trig') or {}).get('tab') or {}
+    check(jv.get('ui') is False and jv.get('level') == 'record',
+          f'the browser is told the page does not eject ({jv})')
+    mx = int(jv.get('max') or 3)
     url = socket_url(resp.text)
     for i in range(mx + 1):
-        send(client, url, {'type': 'focus_loss', 'event_id': f'f-{i}', 'count': i + 1, 'timestamp': 1,
-                           'page': '/x', 'page_index': jv.get('page_index')}, timeout=0.7)
+        send(client, url, {'type': 'screenrec', 'pi': sr.get('pi'), 'load': sr.get('load'), 'seq': i + 1,
+                           'ev': [[5000 * (i + 1), 'D', f'f-{i}', 4000, 'h', i + 1]]}, timeout=0.7)
     v = pv(code)
     check(v.get('exit_code') == 0 and not v.get('tab_monitor_disqualified'),
           f'{mx + 1} focus losses: nobody removed (exit {v.get("exit_code")})')
@@ -352,11 +355,12 @@ def test_tab_record_only(client):
           f'flag observed, where names the page ({v.get("tab_monitor_flag")}, {v.get("tab_monitor_where")})')
     s, codes = session(1, tab_monitor=True)
     resp, _ = walk_to(client, codes[0], 'instructing')
-    jv = js_vars(resp.text).get('TAB_MONITOR_CONFIG') or {}
+    sr = js_vars(resp.text).get('SCREENREC') or {}
+    jv = (sr.get('trig') or {}).get('tab') or {}
     url = socket_url(resp.text)
-    for i in range(int(jv.get('max_violations') or 3)):
-        send(client, url, {'type': 'focus_loss', 'event_id': f'g-{i}', 'count': i + 1, 'timestamp': 1,
-                           'page': '/x', 'page_index': jv.get('page_index')}, timeout=0.7)
+    for i in range(int(jv.get('max') or 3)):
+        send(client, url, {'type': 'screenrec', 'pi': sr.get('pi'), 'load': sr.get('load'), 'seq': i + 1,
+                           'ev': [[5000 * (i + 1), 'D', f'g-{i}', 4000, 'h', i + 1]]}, timeout=0.7)
     v = pv(codes[0])
     check(v.get('tab_monitor_disqualified') is True and 'tab_observed_count' not in v,
           'switch off: the same losses remove, as before (paired presence)')
@@ -367,10 +371,10 @@ def test_pre_agreement(client):
     s, codes = session(1, tab_monitor=True, ai_agent_marker='exclude', ai_agent_marker_pre_agreement=True)
     code = codes[0]
     resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
-    jv = js_vars(resp.text).get('AGENT_MARKER') or {}
-    check(page_name_of(path_of(resp)) == 'welcome' and jv.get('mode') == 'record'
-          and 'aidetection/agentwatch.js' in resp.text and socket_url(resp.text),
-          f'welcome: socket + watcher, record mode ({jv.get("mode")})')
+    jv = base.am(resp.text)
+    check(page_name_of(path_of(resp)) == 'welcome' and jv.get('level') == 'record' and jv.get('ui') is False
+          and 'aidetection/screenrec.js' in resp.text and socket_url(resp.text),
+          f'welcome: socket + watcher, record level ({jv.get("level")})')
     check('DEVICE_UA_RULES' in js_vars(resp.text), 'welcome keeps its own js_vars (DEVICE_UA_RULES merged, not replaced)')
     r = send(client, socket_url(resp.text), marker('p-1', idx=jv.get('page_index')))
     v = pv(code)
@@ -383,14 +387,28 @@ def test_pre_agreement(client):
     resp, seen = walk_to(client, code, 'instructing', start=client.post(
         path_of(resp), data=payload_for('welcome'), allow_redirects=True, headers=DESKTOP))
     for page, html in seen[:-1]:
-        check(socket_url(html) and (js_vars(html).get('AGENT_MARKER') or {}).get('mode') == 'record',
+        check(socket_url(html) and base.am(html).get('level') == 'record',
               f'{page}: socket + record-only watcher')
-    jv = js_vars(resp.text).get('AGENT_MARKER') or {}
-    check(jv.get('mode') == 'exclude', 'after the agreement the session mode applies again')
+    jv = base.am(resp.text)
+    check(jv.get('level') == 'remove' and jv.get('max') == 1,
+          "after the agreement the session level applies again ('exclude' = remove, max 1)")
+    # pre_agreement OFF: no `before` socket (Enter in the ID field keeps
+    # submitting), but the trigger is still evaluated there at 'record'
+    # (decision 3 of 2026-12-07): the stream rides the page's POST.
     s, codes = session(1, tab_monitor=True, ai_agent_marker='warn')
     resp = client.get(f'/InitializeParticipant/{codes[0]}', allow_redirects=True, headers=DESKTOP)
-    check(socket_url(resp.text) is None and 'AGENT_MARKER' not in js_vars(resp.text),
-          'pre_agreement off: welcome has no socket and no watcher (as iteration 1)')
+    jv = base.am(resp.text)
+    check(socket_url(resp.text) is None and jv.get('level') == 'record' and jv.get('ui') is False,
+          'pre_agreement off: welcome has no socket; the watcher records unarmed, no overlay')
+    sr = js_vars(resp.text).get('SCREENREC') or {}
+    final = json.dumps({'load': sr.get('load'), 'pi': sr.get('pi'), 'pg': sr.get('pg'),
+                        'b': [[1, [[0, 'L', {'t0': 1000}], [500, 'MS', 'am-x1', 'claude_icon', 500]]]]})
+    client.post(path_of(resp), data=dict(payload_for('welcome'), screenrec_final=final),
+                allow_redirects=True, headers=DESKTOP)
+    log = pv(codes[0]).get('agent_marker_log') or []
+    check(log and log[-1].get('mode') == 'pre_agreement' and log[-1].get('counted') is False
+          and log[-1].get('client_t') == 1500 and pv(codes[0]).get('exit_code') == 0,
+          f'a showing riding the welcome POST is evaluated unarmed: pre_agreement, not counted ({log[-1:]})')
 
 
 def main():
