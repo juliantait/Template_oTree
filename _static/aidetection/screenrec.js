@@ -35,6 +35,146 @@
    as before (tab_monitor_threshold_ms); the server counts.
 
    Every step is wrapped: instrumentation must never break a page. */
+/* AIDStream: THE ONE TRANSPORT of the aidetection streams (the screen
+   recorder below and, since iteration 4, the input tracer
+   _static/aidetection/inputtrace.js). One batch format, one dedup rule
+   (load, seq), three channels:
+     live    liveSend({type, pi, load, pg, seq, ev}) every sendMs while there
+             is something new (at once for an urgent event); resent every
+             resendMs until the server acknowledges ({type, ack: seq}), at
+             most MAX_TRIES times;
+     form    every unacknowledged batch in the hidden input `finalName` of
+             the submitted form ({load, pi, pg, b: [[seq, ev], ...]}), stored
+             by aidetection/hooks.page_post BEFORE oTree handles the form;
+     beacon  navigator.sendBeacon(beaconPath, {pc, load, pi, pg, b}).
+   Replies reach each stream through ONE liveRecv dispatcher keyed by type.
+   Defined before the recorder's own guard, so it exists on every page that
+   loads this file. Every step is wrapped: it never breaks a page. */
+(function () {
+  'use strict';
+  try {
+    if (window.AIDStream) { return; }
+    var handlers = {};
+    function hookRecv() {
+      try {
+        var cur = window.liveRecv;
+        if (cur && cur.__aidDispatch) { return; }
+        var prev = cur;
+        var f = function (d) {
+          var h = (d && typeof d.type === 'string') ? handlers[d.type] : null;
+          if (h) { h(d); return; }
+          if (typeof prev === 'function') { return prev(d); }
+        };
+        f.__aidDispatch = true;
+        window.liveRecv = f;
+      } catch (e) { /* none */ }
+    }
+    function formOf(el) {
+      try {
+        if (el && el.tagName === 'FORM' && el.id !== 'liveform') { return el; }
+        if (el && el.form) { return el.form; }
+        var n = el && el.closest ? el.closest('button, input') : null;
+        if (n && n.form) { return n.form; }
+      } catch (e) { /* none */ }
+      return document.getElementById('form');
+    }
+    window.AIDStream = function (o) {
+      var SEND_MS = o.sendMs || 1000, RESEND_MS = o.resendMs || 2500, MAX_TRIES = 10,
+          CAP = o.cap || 400, BEACON_MAX = o.beaconMax || 60000;
+      var buf = [], unacked = {}, order = [], seq = 0, nEv = 0, over = 0;
+      handlers[o.type] = function (d) {
+        try {
+          if (d.ack !== undefined && d.ack !== null) {
+            var s = parseInt(d.ack, 10);
+            if (unacked[s]) { delete unacked[s]; }
+            order = order.filter(function (x) { return !!unacked[x]; });
+          }
+          if (typeof o.onReply === 'function') { o.onReply(d); }
+        } catch (e) { /* none */ }
+      };
+      function cut() {
+        if (typeof o.beforeCut === 'function') {
+          try { o.beforeCut(); } catch (e) { /* none */ }
+        }
+        if (!buf.length) { return; }
+        seq += 1;
+        unacked[seq] = { ev: buf, tries: 0, last: 0 };
+        order.push(seq);
+        buf = [];
+      }
+      function flush() {
+        try {
+          hookRecv();
+          cut();
+          if (typeof window.liveSend !== 'function') { return; }
+          var t = Date.now();
+          for (var i = 0; i < order.length; i++) {
+            var s = order[i], u = unacked[s];
+            if (!u || u.tries >= MAX_TRIES) { continue; }
+            if (u.last && t - u.last < RESEND_MS) { continue; }
+            try {
+              window.liveSend({ type: o.type, pi: o.pi, load: o.load, pg: o.pg, seq: s, ev: u.ev });
+              u.tries += 1; u.last = t;
+            } catch (er) { /* socket not open yet: the next tick resends */ }
+          }
+        } catch (e) { /* never break the page */ }
+      }
+      function push(e, urgent) {
+        try {
+          if (nEv >= CAP) { over += 1; return false; }
+          nEv += 1;
+          buf.push(e);
+          if (urgent) { flush(); }
+          return true;
+        } catch (er) { return false; }
+      }
+      function pending() {
+        cut();
+        var b = [];
+        for (var i = 0; i < order.length; i++) {
+          var u = unacked[order[i]];
+          if (u) { b.push([order[i], u.ev]); }
+        }
+        return b;
+      }
+      function beacon() {
+        try {
+          if (!navigator.sendBeacon || typeof Blob !== 'function') { return; }
+          var m = String(location.pathname).match(/\/p\/([^/]+)\//);
+          if (!m) { return; }
+          var b = pending();
+          if (!b.length) { return; }
+          var raw = JSON.stringify({ pc: m[1], load: o.load, pi: o.pi, pg: o.pg, b: b });
+          if (raw.length > BEACON_MAX) { return; }      // live / form stand
+          navigator.sendBeacon(o.beaconPath, new Blob([raw], { type: 'text/plain' }));
+        } catch (e) { /* never break the page */ }
+      }
+      function writeForm(form) {
+        // the pending batches into the hidden input of the form being
+        // submitted (created here); no form: the beacon
+        try {
+          form = formOf(form);
+          if (!form || form.id === 'liveform') { beacon(); return; }
+          var raw = JSON.stringify({ load: o.load, pi: o.pi, pg: o.pg, b: pending() });
+          var inputs = form.querySelectorAll('input[name="' + o.finalName + '"]');
+          if (!inputs.length) {
+            var inp = document.createElement('input');
+            inp.type = 'hidden'; inp.name = o.finalName;
+            form.appendChild(inp);
+            inputs = [inp];
+          }
+          for (var i = 0; i < inputs.length; i++) { inputs[i].value = raw; }
+        } catch (e) { /* never block a submit */ }
+      }
+      setInterval(function () { if (buf.length || order.length) { flush(); } }, SEND_MS);
+      return { push: push, pushRaw: function (e) { buf.push(e); }, cut: cut, flush: flush,
+               pending: pending, writeForm: writeForm, beacon: beacon, hookRecv: hookRecv,
+               count: function () { return nEv; }, over: function () { return over; } };
+    };
+    window.AIDStream.hookRecv = hookRecv;
+    window.AIDStream.formOf = formOf;
+  } catch (e) { /* never break the page */ }
+})();
 (function () {
   'use strict';
   try {
@@ -56,80 +196,28 @@
     var CLICK_GUARD_MS = 300, SEND_MS = 1000, RESEND_MS = 2500, MAX_TRIES = 10,
         WIN_POLL_MS = 500, MARKER_POLL_MS = 500, CAP_INJ = 40, BEACON_MAX = 60000;
 
-    // ---- the event buffer and the batches -----------------------------------
-    var buf = [], unacked = {}, order = [], seq = 0, nEv = 0, over = 0, exited = false;
-    function push(e, urgent) {
-      try {
-        if (nEv >= CAP) { over += 1; return; }
-        nEv += 1;
-        buf.push(e);
-        if (urgent) { flush(); }
-      } catch (er) { /* never break the page */ }
-    }
-    function cut() {
-      if (!buf.length) { return; }
-      seq += 1;
-      unacked[seq] = { ev: buf, tries: 0, last: 0 };
-      order.push(seq);
-      buf = [];
-    }
-    function liveOk() { return typeof window.liveSend === 'function'; }
-    function flush() {
-      try {
-        hookRecv();
-        cut();
-        if (!liveOk()) { return; }
-        var t = Date.now();
-        for (var i = 0; i < order.length; i++) {
-          var s = order[i], u = unacked[s];
-          if (!u || u.tries >= MAX_TRIES) { continue; }
-          if (u.last && t - u.last < RESEND_MS) { continue; }
-          try {
-            window.liveSend({ type: 'screenrec', pi: PI, load: LOAD, pg: PG, seq: s, ev: u.ev });
-            u.tries += 1; u.last = t;
-          } catch (er) { /* socket not open yet: the next tick resends */ }
-        }
-      } catch (e) { /* never break the page */ }
-    }
-    function pending() {
-      cut();
-      var b = [];
-      for (var i = 0; i < order.length; i++) {
-        var u = unacked[order[i]];
-        if (u) { b.push([order[i], u.ev]); }
-      }
-      return b;
-    }
+    // ---- the event stream (the shared transport, AIDStream above) -----------
+    var exited = false;
+    var STREAM = window.AIDStream({ type: 'screenrec', finalName: 'screenrec_final',
+                                    beaconPath: '/screenrec_beacon', cap: CAP, load: LOAD,
+                                    pi: PI, pg: PG, sendMs: SEND_MS, resendMs: RESEND_MS,
+                                    beaconMax: BEACON_MAX, onReply: onReply });
+    function push(e, urgent) { STREAM.push(e, urgent); }
+    function flush() { STREAM.flush(); }
+    function pending() { return STREAM.pending(); }
+    function beacon() { STREAM.beacon(); }
     function finalEvents(via) {
       if (exited) { return; }
       exited = true;
       cancelTimers();
       hideOverlay();
-      if (over) { buf.push([now(), 'Z', over]); }
-      buf.push([now(), 'X', via]);
+      if (STREAM.over()) { STREAM.pushRaw([now(), 'Z', STREAM.over()]); }
+      STREAM.pushRaw([now(), 'X', via]);
     }
 
-    // ---- replies (acks, trigger actions) ------------------------------------
-    function hookRecv() {
-      try {
-        var cur = window.liveRecv;
-        if (cur && cur.__screenrec) { return; }
-        var prev = cur;
-        var f = function (d) {
-          if (d && d.type === 'screenrec') { onReply(d); return; }
-          if (typeof prev === 'function') { return prev(d); }
-        };
-        f.__screenrec = true;
-        window.liveRecv = f;
-      } catch (e) { /* none */ }
-    }
+    // ---- replies (trigger actions; the ack is the transport's) --------------
     function onReply(d) {
       try {
-        if (d.ack !== undefined && d.ack !== null) {
-          var s = parseInt(d.ack, 10);
-          if (unacked[s]) { delete unacked[s]; }
-          order = order.filter(function (x) { return !!unacked[x]; });
-        }
         var acts = d.acts || [];
         for (var i = 0; i < acts.length; i++) { onAct(acts[i]); }
       } catch (e) { /* none */ }
@@ -235,7 +323,9 @@
           flush();
           beacon();
         } else {
-          push([t, 'V']);
+          var vf = null;
+          try { vf = document.hasFocus() ? 1 : 0; } catch (e2) { /* none */ }
+          push(vf === null ? [t, 'V'] : [t, 'V', vf]);
           cancelHidden();
         }
       } catch (e) { /* none */ }
@@ -317,7 +407,10 @@
     }
 
     // ---- pointer: O / I with the exit edge (page watch v4 rules) -----------
-    var onPage = false, phantom = !!hov;
+    // onSince / lastOff / oe are read by the input tracer (window.__screenrec.ptr):
+    // the presence context of a click (page watch's in / ea / ob), origin enters
+    var onPage = false, phantom = !!hov, onSince = null, lastOff = null, oe = 0;
+    function ptrState() { return { on: onPage, since: onSince, off: lastOff, oe: oe, ph: phantom }; }
     function atOrigin(ev) { return ev && ev.clientX === 0 && ev.clientY === 0; }
     function outsideViewport(ev) {
       try {
@@ -337,15 +430,17 @@
         phantom = false;
         if (!onPage || !outsideViewport(ev)) { return; }
         onPage = false;
-        push([now(), 'O', edgeOf(ev), Math.round(ev.clientX), Math.round(ev.clientY)]);
+        lastOff = now(); onSince = null;
+        push([lastOff, 'O', edgeOf(ev), Math.round(ev.clientX), Math.round(ev.clientY)]);
       } catch (e) { /* none */ }
     }
     function realEnter(ev) {
       try {
         if (onPage) { return; }
-        if (atOrigin(ev)) { phantom = true; return; }      // headless (0,0): no pointer
+        if (atOrigin(ev)) { if (!phantom) { oe += 1; } phantom = true; return; }   // headless (0,0): no pointer
         onPage = true;
-        push([now(), 'I']);
+        onSince = now();
+        push([onSince, 'I']);
       } catch (e) { /* none */ }
     }
     var root = document.documentElement;
@@ -360,8 +455,12 @@
     }, true);
     document.addEventListener('mousemove', function (ev) {
       // the pointer was already over the page at load: its first real move
-      // opens the on-page interval (no I event: it never came in)
-      if (!onPage && phantom && !atOrigin(ev)) { phantom = false; onPage = true; }
+      // opens the on-page interval (I with 'm': opened by a move, it never
+      // came in through an edge)
+      if (!onPage && phantom && !atOrigin(ev)) {
+        phantom = false; onPage = true; onSince = now();
+        push([onSince, 'I', 'm']);
+      }
     }, true);
 
     // ---- viewport: R / S -----------------------------------------------------
@@ -547,6 +646,17 @@
           rec.rel = String(el.getAttribute('rel') || '').slice(0, 40);
         }
         if (el.parentNode === document.head) { rec.par = 'head'; }
+        // iteration 4 (the page watch's injection record, moved here): a text
+        // snippet of the foreign node, its shadow root, its attribute names
+        rec.txt = String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (el.shadowRoot) { rec.sh = 1; }
+        try {
+          var an = [];
+          for (var a = 0; a < el.attributes.length && an.length < 8; a++) {
+            an.push(String(el.attributes[a].name).slice(0, 20));
+          }
+          rec.at = an;
+        } catch (e2) { /* none */ }
         nInj += 1;
         push([now(), 'J', rec]);
       } catch (e) { /* none */ }
@@ -592,48 +702,21 @@
                                              attributes: true, attributeFilter: ['href', 'rel', 'id'] });
     } catch (e) { /* the poll still runs */ }
     setInterval(markerTick, MARKER_POLL_MS);
+    // iteration 4 (the page watch's rule, moved here): every 2 s a scan of the
+    // body-level children, so a foreign node an extension added while the
+    // page was still being parsed (which the observer above skips) is noted
+    setInterval(function () { if (loaded) { scanBody('scan'); } }, 2000);
 
     // ---- X: the page exit, the form channel and the beacon ------------------
-    function formOf(el) {
-      try {
-        if (el && el.tagName === 'FORM' && el.id !== 'liveform') { return el; }
-        if (el && el.form) { return el.form; }
-        var n = el && el.closest ? el.closest('button, input') : null;
-        if (n && n.form) { return n.form; }
-      } catch (e) { /* none */ }
-      return document.getElementById('form');
-    }
     function writeFinal(form, via) {
       // via: the page exit ('submit' / 'script'); null = only write what is
       // pending (the submit CLICK: the browser may still refuse the submit on
       // a required field, and the page must keep recording then; the submit
       // event that follows a real submit writes again, with the exit)
       try {
-        if (via) { finalEvents(via); } else { cut(); }
-        form = formOf(form);
-        if (!form || form.id === 'liveform') { beacon(); return; }
-        var raw = JSON.stringify({ load: LOAD, pi: PI, pg: PG, b: pending() });
-        var inputs = form.querySelectorAll('input[name="screenrec_final"]');
-        if (!inputs.length) {
-          var inp = document.createElement('input');
-          inp.type = 'hidden'; inp.name = 'screenrec_final';
-          form.appendChild(inp);
-          inputs = [inp];
-        }
-        for (var i = 0; i < inputs.length; i++) { inputs[i].value = raw; }
+        if (via) { finalEvents(via); }
+        STREAM.writeForm(form);
       } catch (e) { /* never block a submit */ }
-    }
-    function beacon() {
-      try {
-        if (!navigator.sendBeacon || typeof Blob !== 'function') { return; }
-        var m = String(location.pathname).match(/\/p\/([^/]+)\//);
-        if (!m) { return; }
-        var b = pending();
-        if (!b.length) { return; }
-        var raw = JSON.stringify({ pc: m[1], load: LOAD, pi: PI, pg: PG, b: b });
-        if (raw.length > BEACON_MAX) { return; }      // live / form stand
-        navigator.sendBeacon('/screenrec_beacon', new Blob([raw], { type: 'text/plain' }));
-      } catch (e) { /* never break the page */ }
     }
     function navigating(el) {
       try {
@@ -678,7 +761,7 @@
         loaded = true;
         if (TAB.ui) { buildTabUi(); }
         scanBody('scan-load');
-        hookRecv();
+        STREAM.hookRecv();
         markerTick();
       } catch (e) { /* none */ }
     }
@@ -687,11 +770,11 @@
     } else {
       onReady();
     }
-    window.addEventListener('load', hookRecv);
-    setInterval(function () { if (buf.length || order.length) { flush(); } }, SEND_MS);
+    window.addEventListener('load', STREAM.hookRecv);
     window.__screenrec = { load: LOAD, pi: PI, detect: detect, state: st,
                            marker: AI_LEVEL, markerUi: AI_UI, tabUi: !!TAB.ui, tabLevel: String(TAB.level || ''),
                            pending: function () { return pending(); },
-                           count: function () { return nEv; } };
+                           count: function () { return STREAM.count(); },
+                           p0: P0, ptr: ptrState };
   } catch (e) { /* never let the recorder break the page */ }
 })();

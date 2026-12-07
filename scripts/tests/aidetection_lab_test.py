@@ -173,8 +173,8 @@ def test_lab_shipped(client):
     for page, html in seen[:-1]:
         jv = base.am(html)
         check(socket_url(html) and jv.get('level') == 'record' and jv.get('ui') is False
-              and 'aidetection/pagetrace.js' in html and 'aidetection/pagewatch.js' in html,
-              f'{page}: socket, record-only watcher, page trace + page watch scripts')
+              and 'aidetection/inputtrace.js' in html and (js_vars(html).get('INPUTTRACE') or {}).get('load'),
+              f'{page}: socket, record-only watcher, the input tracer (page trace + page watch since iteration 4)')
     html = resp.text
     sr = js_vars(html).get('SCREENREC') or {}
     tm = (sr.get('trig') or {}).get('tab') or {}

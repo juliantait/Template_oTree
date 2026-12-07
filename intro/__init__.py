@@ -4,6 +4,7 @@ import json
 import time
 from core import common
 from core import participant_tab_monitor
+from aidetection import hooks as aidetection_hooks   # the behaviour capture from the input tracer (iteration 4)
 from settings import INSTITUTION_NAME, STATIC_VERSION
 from .quiz_items import QUIZ_ITEMS
 
@@ -91,10 +92,12 @@ class Player(BasePlayer):
     # template has no data yet. Being a PER-ROUND player field, it separates
     # the first pass from the post-re-read pass (round 2) for free.
     quiz_attempt_log = models.LongStringField(blank=True)
-    # B3 BEHAVIOUR CAPTURE carrier for the QUIZ page (bucket B, §D). The raw
-    # blob is copied verbatim to participant.telemetry_quiz in
-    # quiz.before_next_page; the AI-likelihood flags are derived EX-POST in
-    # scripts/format_session_data.py. blank=True — a no-JS submit leaves it empty.
+    # B3 BEHAVIOUR CAPTURE for the QUIZ page (bucket B, §D). Since AI detection
+    # iteration 4 NOT a form field: the raw blob is derived from the input
+    # tracer's stream in quiz.before_next_page (aidetection/hooks.telemetry)
+    # and copied to participant.telemetry_quiz; the AI-likelihood flags are
+    # derived EX-POST in scripts/format_session_data.py. blank=True — a no-JS
+    # submit leaves it empty.
     telemetry_quiz = models.LongStringField(blank=True)
     # Spare columns (future-proofing) — never rename in place; see docs/CODEBOOK.md.
     spare_str_1 = models.LongStringField(blank=True)
@@ -506,27 +509,11 @@ class quiz(participant_tab_monitor.MonitoredPage):
 
     @staticmethod
     def get_form_fields(player):
-        fields = QUIZ_FIELD_NAMES + ['redoinstructions']
-        # B3 BEHAVIOUR CAPTURE carrier — present wherever the capture module is on
-        # (both profiles resolve it on, so everywhere including the lab).
-        if _flag(player, 'telemetry_behaviour_capture'):
-            fields = fields + ['telemetry_quiz']
-        return fields
-
-    @staticmethod
-    def js_vars(player):
-        # OWN js_vars, so it MUST spread the monitor config or this page's tab
-        # monitor silently loses it (core/participant_tab_monitor.py's gotcha). Then
-        # add the behaviour-capture config for telemetry_capture.js: the quiz
-        # passes EXTRA config naming its own controls (the per-item radios and the
-        # re-read button) so the log can label them — structure the welcome page
-        # does not have.
-        v = dict(common.monitor_js_vars(player))
-        if _flag(player, 'telemetry_behaviour_capture'):
-            v['TELEMETRY_CONFIG'] = dict(
-                target='telemetry_quiz', page='quiz',
-                fields=QUIZ_FIELD_NAMES + ['redoinstructions'])
-        return v
+        # (B3 BEHAVIOUR CAPTURE: no form field since AI detection iteration 4;
+        # telemetry_quiz is derived at before_next_page from the input tracer's
+        # stream, aidetection/hooks.telemetry. The page keeps the monitored
+        # base's js_vars: its own one existed only for the old capture config.)
+        return QUIZ_FIELD_NAMES + ['redoinstructions']
 
     @staticmethod
     def error_message(player, values):
@@ -613,8 +600,6 @@ class quiz(participant_tab_monitor.MonitoredPage):
             **quiz_modal_state(player),
             'quiz_solutions_json': json.dumps(solution_pairs),
             'is_debug': is_debug,
-            # B3 BEHAVIOUR CAPTURE: render the hidden telemetry carrier + script.
-            'telemetry_behaviour_capture': _flag(player, 'telemetry_behaviour_capture'),
         }
 
     @staticmethod
@@ -626,15 +611,18 @@ class quiz(participant_tab_monitor.MonitoredPage):
             _WRONG_FIELDS.pop(player.participant.code, None)
         except Exception:
             pass
-        # B3 BEHAVIOUR CAPTURE: copy the raw blob VERBATIM (no live derivation),
-        # wrapped so a malformed blob never breaks the page. A no-JS submit leaves
-        # it blank ("not measured"). Only the FIRST pass is captured to the
-        # participant field; a round-2 re-read pass would overwrite it, so guard
-        # on round 1 — the welcome+quiz capture is about the standard first pass.
-        if _flag(player, 'telemetry_behaviour_capture') and player.round_number == 1:
+        # B3 BEHAVIOUR CAPTURE: the raw blob of this round's accepted load,
+        # derived from the input tracer's stream (aidetection/hooks.telemetry,
+        # the old telemetry_capture.js JSON) into intro.Player.telemetry_quiz;
+        # no AI flags here. A no-JS submit leaves it blank ("not measured").
+        # Only the FIRST pass goes to the participant field; a round-2
+        # re-read pass would overwrite it, so guard on round 1 — the
+        # welcome+quiz capture is about the standard first pass.
+        if _flag(player, 'telemetry_behaviour_capture'):
             try:
-                player.participant.telemetry_quiz = (
-                    player.field_maybe_none('telemetry_quiz') or '')
+                blob = aidetection_hooks.telemetry(player, 'quiz')
+                if player.round_number == 1:
+                    player.participant.telemetry_quiz = blob or ''
             except Exception:
                 pass
         # Taking the re-read offer: consume it HERE — the moment the

@@ -11,7 +11,7 @@ WHAT IS RECORDED (sections, all on whenever the recorder runs)
   focus     window blur / focus, tab hidden / visible, a departure that
             crossed the tab threshold (`D`), the page exit (`X`)
   pointer   the pointer leaving the page, with the exit edge, and coming back
-            (no path, no clicks: those are the input tracer, next iteration)
+            (no path, no clicks: those are the input tracer's, inputtrace.py)
   viewport  window / screen / viewport at load and every change
   ai        the four agent markers (agentmarker.py) and injected foreign nodes
 Never: key identities, field values, clipboard, positions of clicks.
@@ -20,19 +20,25 @@ THE STREAM (one record per page LOAD; `t` = ms since that load)
   [0,'L',{iw,ih,ow,oh,sx,sy,sw,sh,al,at,dpr,vis,foc,hov,t0}]   load
   [t,'B'] / [t,'B','g']   window blur ('g': within the in-page click guard)
   [t,'F']                 window focus
-  [t,'H'] / [t,'V']       tab hidden / visible
+  [t,'H'] / [t,'V'(,f)]   tab hidden / visible (f 1/0: the window has focus;
+                          iteration 4, the page watch's departure rule)
   [t,'D',id,ms,k,n(,f)]   a departure crossed the threshold: k 'h' hidden tab,
                           'b' focus lost with the tab visible (side panel,
                           second screen, OS dialog); n the client's running
                           count of counted tab violations; f 'm' = the warning
                           modal was open (not counted, the old monitor's rule)
-  [t,'O',edge,x,y] / [t,'I']  pointer left by edge r / l / t / b, came back
+  [t,'O',edge,x,y] / [t,'I'(,'m')]  pointer left by edge r / l / t / b, came
+                          back ('m': the first move of a pointer already over
+                          the page at load opened it)
   [t,'R',iw,ih,ow,oh,sx,sy]   viewport / window changed
   [t,'S',iw,ih,ow,oh,sx,sy,sw,sh,al,at,dpr]   ... and the screen too
   [t,'M+',id,marker] / [t,'M-',id,marker]     one agent marker appeared / went
   [t,'MS'|'MC'|'MK'|'MR',id,markers,ms]       a marker showing started /
                           cleared / stuck / "Reload page" pressed
-  [t,'J',{tag,id,cls,how,x,y,w,h,href,rel,par}]   foreign DOM node (cap 40)
+  [t,'J',{tag,id,cls,how,x,y,w,h,href,rel,par,txt,sh,at}]   foreign DOM node
+                          (cap 40; txt / sh / at since iteration 4: text
+                          snippet, shadow root, attribute names); `how`
+                          'scan' = found by the 2 s body scan
   [t,'X',via]             page exit: submit / script / link / pagehide
   [t,'Z',n]               n events over the per-load cap were not recorded
   [t,'T',trigger,level,action,epoch]   SERVER: a trigger decision (triggers.py),
@@ -61,6 +67,10 @@ Caps: EV_MAX events per load (client and server), TOTAL_MAX characters per
 participant (past it a load keeps a stub, participant_extra['screen_log_dropped']
 counts). A few hundred bytes per page; tens of kB per participant.
 
+THE STORE IS SHARED with the input tracer (inputtrace.py, iteration 4): it
+passes its own `spec()` to ingest / store_post / store_beacon, and the browser
+halves share one transport (window.AIDStream, top of screenrec.js).
+
 NEVER RAISES into a page.
 """
 import json
@@ -79,6 +89,44 @@ EV_MAX = 400
 TOTAL_MAX = 300_000
 MAX_LOADS = 10
 VERSION = 1
+EV_CHARS = 1000          # one event, serialised (a J record with its attribute names)
+
+
+def spec():
+    """THE STREAM SPEC of the screen recorder. The store below (ingest,
+    store_post, store_beacon) is shared with the input tracer
+    (aidetection/inputtrace.py, iteration 4), which passes its own: one
+    keying, one dedup rule (load, seq), one cap logic for both streams."""
+    return dict(field=FIELD, form=FORM_FIELD, dropped=DROPPED_KEY, ev_max=EV_MAX,
+                total_max=TOTAL_MAX, post_max=POST_MAX, beacon_max=BEACON_MAX,
+                ev_chars=EV_CHARS, active=store_active, after=_after)
+
+
+def runs_on(config, page_name):
+    """Does the recorder run on this page? Wherever it is active, and also on
+    every page where the input tracer runs (iteration 4): the tracer's derived
+    columns read their window half from this stream (blur / hidden for
+    telemetry_*, the page watch's win / focus / pres / inj), so the welcome and
+    the quiz carry it under telemetry_behaviour_capture alone."""
+    try:
+        if active(config):
+            return True
+        from aidetection import inputtrace
+        return inputtrace.page_active(config, page_name)
+    except Exception:
+        return False
+
+
+def store_active(config):
+    """Is a batch of this session stored at all (any page the recorder may
+    have run on)?"""
+    try:
+        if active(config):
+            return True
+        from aidetection import inputtrace
+        return inputtrace.any_active(config)
+    except Exception:
+        return False
 
 
 def _cfg(config, name):
@@ -135,9 +183,9 @@ def js_vars(player, phase):
     'before' (the page base that asks). Never raises."""
     try:
         config = player.session.config
-        if not active(config):
-            return {}
         part = player.participant
+        if not runs_on(config, part._current_page_name):
+            return {}
         from core import common, livechannel
         if common.is_screened_out(part):
             return {}
@@ -156,7 +204,7 @@ def js_vars(player, phase):
 
 # ---- the store -------------------------------------------------------------
 
-def _clean_events(ev, room):
+def _clean_events(ev, room, ev_chars=EV_CHARS):
     """Only well-formed events: a list starting with an int t and a short
     kind string; server-side 'T' events are never accepted from a client."""
     out = []
@@ -169,7 +217,7 @@ def _clean_events(ev, room):
                 and not isinstance(e[0], bool) and isinstance(e[1], str)
                 and 0 < len(e[1]) <= 2 and e[1] != 'T'):
             e = [int(e[0]), *e[1:]]
-            if len(json.dumps(e, separators=(',', ':'))) <= 600:
+            if len(json.dumps(e, separators=(',', ':'))) <= ev_chars:
                 out.append(e)
     return out
 
@@ -189,20 +237,24 @@ def _new_key(log, base):
     return f'{base}@{MAX_LOADS}'
 
 
-def _note_dropped(participant):
+def _note_dropped(participant, key=DROPPED_KEY):
     try:
         from core import common
-        common.extra_set(participant, DROPPED_KEY,
-                         int(common.extra_get(participant, DROPPED_KEY) or 0) + 1)
+        common.extra_set(participant, key,
+                         int(common.extra_get(participant, key) or 0) + 1)
     except Exception:
         pass
 
 
-def ingest(participant, player, batches, load, pi, pg, rx, current_index):
+def ingest(participant, player, batches, load, pi, pg, rx, current_index, sp=None):
     """Store batches [(seq, events)] of one page load arriving by `rx`
     ('live' | 'form' | 'beacon'). Returns (record, new_events, stale) or
     (None, [], stale) when nothing was stored. `player` is the participant's
-    CURRENT player (None for a beacon): triggers act only through it."""
+    CURRENT player (None for a beacon): triggers act only through it. `sp`:
+    the stream spec (default the screen recorder's; the input tracer passes
+    its own)."""
+    sp = sp or spec()
+    field = sp['field']
     load = str(load or '')[:24]
     if not load:
         return None, [], False
@@ -211,7 +263,7 @@ def ingest(participant, player, batches, load, pi, pg, rx, current_index):
     except (TypeError, ValueError):
         pi_int = None
     stale = pi_int is not None and current_index is not None and pi_int != current_index
-    log = dict(_read(participant).get(FIELD) or {})
+    log = dict(_read(participant).get(field) or {})
     key, rec = _find_record(log, load)
     if rec is None:
         if pi_int is not None and current_index is not None and pi_int == current_index:
@@ -244,8 +296,8 @@ def ingest(participant, player, batches, load, pi, pg, rx, current_index):
             continue
         if seq in rec['sq']:
             continue
-        room = EV_MAX - sum(1 for e in rec['ev'] if e and e[1] != 'T') - len(new)
-        got = _clean_events(ev, max(room, 0))
+        room = sp['ev_max'] - sum(1 for e in rec['ev'] if e and e[1] != 'T') - len(new)
+        got = _clean_events(ev, max(room, 0), sp['ev_chars'])
         rec['sq'].append(seq)
         new.extend(got)
     if not new and rx in rec['rx']:
@@ -255,13 +307,13 @@ def ingest(participant, player, batches, load, pi, pg, rx, current_index):
     rec['ev'].extend(new)
     rec['ev'].sort(key=lambda e: e[0])          # stable: same-t order kept
     log[key] = rec
-    if len(json.dumps(log, separators=(',', ':'))) > TOTAL_MAX:
+    if len(json.dumps(log, separators=(',', ':'))) > sp['total_max']:
         log[key] = dict(pi=pi_int, load=load, page=rec.get('page'), dropped=True,
                         rx=rec['rx'], sq=rec['sq'], ev=[])
-        _note_dropped(participant)
-        participant.screen_log = log
+        _note_dropped(participant, sp['dropped'])
+        setattr(participant, field, log)
         return None, [], stale
-    participant.screen_log = log
+    setattr(participant, field, log)
     return rec, new, stale
 
 
@@ -294,6 +346,11 @@ def _after(player, participant, rec, new, rx, stale):
         refresh_reader_columns(participant)
     except Exception:
         pass
+    try:
+        from aidetection import inputtrace
+        inputtrace.on_screen_update(participant, rec)
+    except Exception:
+        pass
     return acts
 
 
@@ -301,7 +358,7 @@ def live(player, data):
     """The 'screenrec' handler on core/livechannel.py. Replies with the ack
     and whatever the triggers decided."""
     try:
-        if not active(player.session.config) or not isinstance(data, dict):
+        if not store_active(player.session.config) or not isinstance(data, dict):
             return None
         from core import livechannel
         part = player.participant
@@ -324,18 +381,19 @@ def _batches(payload):
     return out
 
 
-def store_post(page):
+def store_post(page, sp=None):
     """The FORM channel: the batches that rode this page's POST. Only for a
     load of THIS page index. Returns True if something was stored."""
     try:
+        sp = sp or spec()
         post = getattr(page, '_form_data', None)
         if post is None:
             return False
-        vals = post.getlist(FORM_FIELD) if hasattr(post, 'getlist') else [post.get(FORM_FIELD)]
+        vals = post.getlist(sp['form']) if hasattr(post, 'getlist') else [post.get(sp['form'])]
         raw = max((v for v in vals if isinstance(v, str) and v), key=len, default='')
-        if not raw or len(raw) > POST_MAX:
+        if not raw or len(raw) > sp['post_max']:
             return False
-        if not active(page.session.config):
+        if not sp['active'](page.session.config):
             return False
         payload = json.loads(raw)
         idx = int(page._index_in_pages)
@@ -344,26 +402,27 @@ def store_post(page):
         player = page.player
         part = page.participant
         rec, new, stale = ingest(part, player, _batches(payload), payload.get('load'),
-                                 payload.get('pi'), payload.get('pg'), 'form', idx)
+                                 payload.get('pi'), payload.get('pg'), 'form', idx, sp)
         if rec is None:
             return False
-        _after(player, part, rec, new, 'form', stale)
+        sp['after'](player, part, rec, new, 'form', stale)
         return True
     except Exception:
         return False
 
 
-def store_beacon(body):
+def store_beacon(body, sp=None):
     """One beacon body {pc, load, pi, pg, b}. Stored only for an existing
     participant whose session runs the recorder, for a page they have
     reached. A beacon from the page they are ON may act (a trigger); one from
     an earlier page is recorded only. Returns True if stored."""
     try:
+        sp = sp or spec()
         if isinstance(body, (bytes, bytearray)):
-            if len(body) > BEACON_MAX:
+            if len(body) > sp['beacon_max']:
                 return False
             body = body.decode('utf-8', 'replace')
-        if not isinstance(body, str) or len(body) > BEACON_MAX:
+        if not isinstance(body, str) or len(body) > sp['beacon_max']:
             return False
         data = json.loads(body)
         if not isinstance(data, dict):
@@ -373,7 +432,7 @@ def store_beacon(body):
             return False
         from otree.models import Participant
         part = Participant.objects_get(code=pc)
-        if not active(part.session.config):
+        if not sp['active'](part.session.config):
             return False
         current = int(part._index_in_pages or 0)
         try:
@@ -383,10 +442,10 @@ def store_beacon(body):
         if idx > current:
             return False
         rec, new, stale = ingest(part, None, _batches(data), data.get('load'), idx,
-                                 data.get('pg'), 'beacon', current)
+                                 data.get('pg'), 'beacon', current, sp)
         if rec is None:
             return False
-        _after(None, part, rec, new, 'beacon', stale)
+        sp['after'](None, part, rec, new, 'beacon', stale)
         return True
     except Exception:
         try:
@@ -552,10 +611,10 @@ def refresh_reader_columns(participant):
             setattr(participant, name, value)
 
 
-def latest_load(participant, page_index):
+def latest_load(participant, page_index, field=FIELD):
     """The newest record of this page index (the load that submitted)."""
     best = None
-    for rec in (_read(participant).get(FIELD) or {}).values():
+    for rec in (_read(participant).get(field) or {}).values():
         if isinstance(rec, dict) and rec.get('pi') == page_index and not rec.get('dropped'):
             if best is None or str(rec.get('load')) > str(best.get('load')):
                 best = rec

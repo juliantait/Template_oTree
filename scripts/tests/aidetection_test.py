@@ -22,8 +22,10 @@ for the messages the browser scripts send.
      stuck: that page runs record-only, a showing there is not counted.
   F  outro is record-only whatever the mode; the endings are outside the
      default page subset.
-  G  page watch: a live snapshot is stored; the beacon stores; a beacon for a
-     page not yet reached is refused.
+  G  page watch (since iteration 4 derived from the input tracer; the old
+     page's messages are kept one release): the tracer script is on every
+     page; an old live snapshot is stored; the old beacon stores; a beacon for
+     a page not yet reached is refused.
   H  AI self-report: shown before Results, required, stored on outro.Player.
 
 Run:  python scripts/tests/aidetection_test.py       (no server needed)
@@ -183,9 +185,15 @@ def test_off(client):
     pages = [p for p, _ in seen]
     check(pages[-1] == 'instructing', f'walked to instructing ({pages})')
     for page, html in seen:
+        # the input tracer IS the template's own behaviour capture on the
+        # welcome page (telemetry_behaviour_capture, on in the Prolific
+        # profile; it replaced telemetry_capture.js there in iteration 4), so
+        # it is expected there and nowhere else this walk reaches
+        tracer_ok = (('aidetection/inputtrace.js' in html) == (page == 'welcome'))
         check('ai_notice_note' not in html and 'ai_notice_visible' not in html
-              and 'aidetection/pagewatch.js' not in html and not am(html),
-              f'OFF: {page} carries no note, line, script or watcher config')
+              and tracer_ok and not am(html),
+              f'OFF: {page} carries no note, line, script or watcher config '
+              f'(the input tracer only on welcome, the behaviour capture)')
     url = socket_url(resp.text)
     check(url is not None, 'the monitored page has its live socket (the channel exists)')
     reply = send(client, url, marker('off-1'))
@@ -402,11 +410,11 @@ def test_outro(client):
 
 
 def test_pagewatch(client):
-    section('G. page watch: live and beacon stored, a page not yet reached refused')
+    section('G. page watch: the tracer on every page; an old page\'s live and beacon snapshots stored (one release), a page not yet reached refused')
     s, codes = session(1, tab_monitor=True, page_watch=True)
     code = codes[0]
     resp, seen = walk_to(client, code, 'instructing')
-    check(all('aidetection/pagewatch.js' in h for _, h in seen), 'the recorder is on every page met')
+    check(all('aidetection/inputtrace.js' in h for _, h in seen), 'the input tracer is on every page met')
     idx = int(path_of(resp).rstrip('/').split('/')[-1])
     send(client, socket_url(resp.text), {'type': 'pagewatch', 'snap': {
         'page': f'intro/instructing#{idx}', 't_epoch': 5, 'dur': 10, 'seq': 1}}, timeout=1)

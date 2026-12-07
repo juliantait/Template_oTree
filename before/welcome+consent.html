@@ -214,14 +214,10 @@
    no-Prolific-anything rule. #}
 <input type="hidden" name="participant_id_url" id="participant_id_url" value="">
 {% endif %}
-{% if telemetry_behaviour_capture %}
-{# B3 BEHAVIOUR CAPTURE carrier — an EXPLICIT hidden input (an unplaced form
-   field would auto-render as a visible box). telemetry_capture.js accumulates
-   passive page behaviour and writes a JSON string here; it rides this page's
-   own POST, the same reliable mechanism as client_ms. A no-JS submit leaves it
-   empty, which is stored as "not measured". #}
-<input type="hidden" name="telemetry_welcome" id="telemetry_welcome" value="">
-{% endif %}
+{# B3 BEHAVIOUR CAPTURE has no carrier here since AI detection iteration 4: the
+   input tracer (aidetection/html/assets.html) records the page and its stream
+   rides this page's own POST in `inputtrace_final`; telemetry_welcome is
+   derived from it server-side. #}
 
 <script src="{% static 'global/js/global.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% if telemetry_device_capture %}
@@ -230,12 +226,6 @@
    User-Agent rules from js_vars (welcome.js_vars -> common.device_ua_rules), so
    it does not carry a second copy of them. #}
 <script src="{% static 'global/js/device_capture.js' %}?v={{ C.STATIC_VERSION }}"></script>
-{% endif %}
-{% if telemetry_behaviour_capture %}
-{# The shared behaviour-capture module. It reads TELEMETRY_CONFIG from js_vars
-   (welcome.js_vars) for its target hidden field, so it carries no page-specific
-   copy — the same one file the quiz page includes. #}
-<script src="{% static 'global/js/telemetry_capture.js' %}?v={{ C.STATIC_VERSION }}"></script>
 {% endif %}
 {% if prolific_capture_participant_id %}
 <script>

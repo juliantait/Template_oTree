@@ -102,26 +102,30 @@ DETECTION_DEFAULTS = {
             'ai_self_report': False,
         },
     },
-    'page_watch': {
-        'module': 'aidetection/pagewatch.py + _static/aidetection/pagewatch.js',
-        'records': "participant.page_watch: one snapshot per page load (window, focus, pointer, clicks, hand-back timing, injected DOM)",
-        'can_enforce': False,
+    'input_tracer': {
+        'module': 'aidetection/inputtrace.py + _static/aidetection/inputtrace.js (iteration 4)',
+        'records': ("participant.input_log: one compact event stream per page load (pointer "
+                    "path, clicks, keystroke times, value changes, paste / copy, hand-back "
+                    "timing; never key identities, values or clipboard contents); DERIVED from "
+                    "it: participant.page_watch (page_watch on), participant.page_trace "
+                    "(page_trace on), telemetry_welcome / telemetry_quiz "
+                    "(telemetry_behaviour_capture on)"),
+        'can_enforce': False,     # record-only, online and in the lab
         'config': {
-            # Channels: the page's live socket (monitored pages; the `before`
-            # pages too while page_watch is on), the final snapshot riding
-            # the page's own POST (hidden input `pagewatch_final`, iteration
-            # 2), and a beacon on pagehide / hidden tab / link click.
+            # True = the tracer on EVERY page (its stream only). The three OLD
+            # keys stay as COMPAT ALIASES (frozen sessions, prelaunch checks,
+            # the profiles): each switches the tracer on AND asks for its old
+            # field, now derived from the stream:
+            #   page_watch=True    every page; participant.page_watch (the
+            #                      window half from the screen recorder)
+            #   page_trace=True    every page; participant.page_trace
+            #   telemetry_behaviour_capture=True (declared in settings.py, the
+            #                      template's own key)  ONLY the welcome and the
+            #                      quiz page; telemetry_welcome / telemetry_quiz
+            # The live socket on the `before` pages comes with the every-page
+            # scope only (inputtrace.before_socket).
+            'input_tracer': False,
             'page_watch': False,
-        },
-    },
-    'page_trace': {
-        'module': 'aidetection/pagetrace.py + _static/aidetection/pagetrace.js',
-        'records': ("participant.page_trace: one blob per page load, every page: per-field "
-                    "keydowns / input / change, value set without a keydown, choice changed "
-                    "without a pointer, paste / copy, largest input jump, key times, the "
-                    "end-state scan (zero_keydown_values, value_without_event)"),
-        'can_enforce': False,
-        'config': {
             'page_trace': False,
         },
     },
@@ -329,9 +333,9 @@ PARTICIPANT_FIELDS = [
     'agent_marker_count',         # AI-panel markers: distinct showings counted (warn / exclude) or seen (record)
     'agent_marker_log',           # [{event_id, phase, marker, ms, client_t, page_index, page, app, round, mode, ts, counted}]
     'agent_marker_disqualified',  # True once removed by the marker rule (exit -9 agent_marker)
-    'page_watch',                 # {page-load key: latest snapshot} from pagewatch.js (page_watch on)
+    'page_watch',                 # {page-load key: snapshot} DERIVED from input_log + screen_log (page_watch on)
     # iteration 2
-    'page_trace',                 # {page-load key: latest per-field trace} from pagetrace.js (page_trace on)
+    'page_trace',                 # {page-load key: per-field trace} DERIVED from input_log + screen_log (page_trace on)
     'ai_notice_shown',            # True once a page rendered the AI notice (ai_notice on)
     'bot_dotbi_variant',          # DOT-BI: the opaque variant id of the last graded try (dotbi_retry on)
     'bot_dotbi_log',              # DOT-BI: [{t, variant, answer, ms, correct}] one per graded try (dotbi_retry on)
@@ -344,6 +348,8 @@ PARTICIPANT_FIELDS = [
     'screen_right_exits',         # pointer exits by the right edge
     'screen_viewport_shrinks',    # page width dropped >= 200 px with the outer window unchanged
     'screen_side_panel',          # '' | 'suspect' (a shrink + a visible-tab focus loss or right exit on one load)
+    # iteration 4: the input tracer (inputtrace.py)
+    'input_log',                  # {page-load key: {page, app, round, pi, load, rx, sq, ev: [[t, kind, ...]]}}
 ]
 
 
@@ -385,6 +391,7 @@ def preset(*bases, **overrides):
 RECORD_ALL = preset(
     ai_agent_marker='record',
     ai_agent_marker_pre_agreement=True,
+    input_tracer=True,
     page_watch=True,
     page_trace=True,
 )

@@ -277,6 +277,7 @@ def main():
         "participant.tab_monitor_focus_event_ids",       # tab-monitor dedup bookkeeping (tab_monitor_focus_loss_count is the datum)
         "participant.tab_monitor_focus_events",          # per-event {page, region, ts} log (tab_monitor_where is the readable form)
         "participant.screen_log",            # the screen recorder's raw stream (the screen_* columns are its readable form)
+        "participant.input_log",             # the input tracer's raw stream (telemetry_* / page_watch / page_trace are derived from it)
         "before.1.player.device_info_json",  # the same device blob, as submitted
         "intro.1.player.quiz_attempt_log",   # every graded quiz submission (round 1)
         "intro.2.player.quiz_attempt_log",   # ... and the lab re-read pass (round 2)

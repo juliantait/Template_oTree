@@ -272,7 +272,7 @@
     // then scrolled changed it without noticing. Blurring the field before the
     // default action keeps the page scrolling and the value as typed;
     // preventDefault would also stop the scroll. An element blur fires no window
-    // 'blur', so focus_trace / tab_monitor / telemetry_capture see nothing.
+    // 'blur', so the screen recorder (screenrec.js) sees nothing.
     document.addEventListener('wheel', function (event) {
         try {
             var el = event.target;

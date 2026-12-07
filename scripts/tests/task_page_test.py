@@ -109,20 +109,14 @@ def main_test():
         check(cls.live_method is participant_tab_monitor.monitored_live_method,
               f'{cls.__name__}.live_method IS participant_tab_monitor.monitored_live_method '
               f'(live channel, then the ejecting handler; one implementation)')
-        # THE QUIZ IS THE ONE SANCTIONED EXCEPTION: it defines its OWN js_vars to
-        # add the behaviour-capture TELEMETRY_CONFIG, and the four-pieces rule
-        # says such a page must SPREAD common.monitor_js_vars rather than replace
-        # it (participant_tab_monitor.py's gotcha). So for the quiz we assert the
-        # SPREAD (below), not identity; every other page keeps the identity.
-        if cls is intro.quiz:
-            continue
+        # THE QUIZ WAS THE ONE SANCTIONED EXCEPTION (its own js_vars added the
+        # behaviour capture's TELEMETRY_CONFIG). Since AI detection iteration 4
+        # the input tracer's config comes through common.monitor_js_vars like
+        # the screen recorder's, so the quiz keeps the base's js_vars too.
         check(cls.js_vars is common.monitor_js_vars,
               f'{cls.__name__}.js_vars IS common.monitor_js_vars')
-    # The quiz's own js_vars must still deliver the monitor config unchanged — a
-    # page that overrode js_vars and forgot to spread it would silently lose its
-    # monitoring. Prove it produces the same monitor config the base would (the
-    # screen recorder's SCREENREC since 2026-12-07; its load id is fresh per
-    # render, so it is compared without it).
+    # ...and the monitor payload carries the input tracer's config on the quiz
+    # (the behaviour capture's page) with the screen recorder's load id.
     import types as _types
     _pl = _types.SimpleNamespace(session=_types.SimpleNamespace(
         config={'tab_monitor': True, 'tab_monitor_max_violations': 2,
@@ -132,16 +126,9 @@ def main_test():
         participant=_types.SimpleNamespace(vars={}, _vars={}, _index_in_pages=7,
                                            _current_app_name='intro', _current_page_name='quiz'),
         round_number=1)
-
-    def _no_load(jv):
-        sr = dict(jv.get('SCREENREC') or {})
-        sr.pop('load', None)
-        return sr
     _qv = intro.quiz.js_vars(_pl)
-    check(_no_load(_qv) and _no_load(_qv) == _no_load(common.monitor_js_vars(_pl))
-          and 'TELEMETRY_CONFIG' in _qv,
-          'intro.quiz.js_vars SPREADS the monitor config (it adds TELEMETRY_CONFIG, '
-          'never replaces the monitor payload)')
+    check((_qv.get('INPUTTRACE') or {}).get('load') and _qv['INPUTTRACE']['load'] == _qv['SCREENREC']['load'],
+          'the quiz\'s js_vars carry INPUTTRACE with the SCREENREC load id (the behaviour capture)')
     check(issubclass(main.TaskPage, participant_tab_monitor.MonitoredPage),
           'TaskPage itself subclasses MonitoredPage (generalised, not duplicated)')
     for cls in (main.GameStart, main.payoff):

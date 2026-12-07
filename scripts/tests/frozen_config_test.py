@@ -82,6 +82,10 @@ STRIPPED = [
     # measurement
     'telemetry_passive_capture', 'telemetry_device_capture', 'telemetry_focus_trace',
     'telemetry_behaviour_capture',
+    # the input tracer (aidetection iteration 4) and its two compat aliases:
+    # missing => off (common.cfg), so no tracer script, no derived field, and
+    # the page must not 500 (a lab session created before the key)
+    'input_tracer', 'page_watch', 'page_trace',
     'collect_outro_demographics', 'collect_outro_bank_details',
     # consent-page copy switches
     'display_before_show_duration_and_fee',

@@ -35,8 +35,12 @@ import settings  # noqa: E402
 from aidetection import config as dcfg, screenrec  # noqa: E402
 
 ot = base.ot
+# every key that runs the recorder off. Since iteration 4 that includes the
+# behaviour capture (telemetry_behaviour_capture): the input tracer that
+# records it reads its window half from this stream, so the recorder runs on
+# the welcome and the quiz page under it alone (screenrec.runs_on).
 OFF = dict(screen_recorder=False, tab_monitor=False, telemetry_focus_trace=False,
-           ai_agent_marker='off')
+           ai_agent_marker='off', telemetry_behaviour_capture=False)
 
 
 def batch(jv, seq, ev, **over):

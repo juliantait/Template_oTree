@@ -201,8 +201,10 @@ class Player(BasePlayer):
     bot_dotbi_answer = models.StringField(blank=True)
     bot_dotbi_ms = models.StringField(blank=True)
     bot_dotbi_js = models.StringField(blank=True)
-    # --- BEHAVIOUR CAPTURE carrier (bucket B, B3): the raw telemetry blob for
-    #     the welcome page, copied verbatim to participant.telemetry_welcome. ---
+    # --- BEHAVIOUR CAPTURE (bucket B, B3): the raw telemetry blob for the
+    #     welcome page, derived from the input tracer's stream since AI
+    #     detection iteration 4 (not a form field; welcome.before_next_page)
+    #     and copied to participant.telemetry_welcome. ---
     telemetry_welcome = models.LongStringField(blank=True)
     # AI TICK (aidetection/aitick.py): the AI line as a required checkbox on the
     # agreement page, only with ai_notice_tick on; blank otherwise.
@@ -636,10 +638,11 @@ class welcome(Page):
         # visible labelled box.
         if aidetection_hooks.welcome_decoy_active(player):   # = bot_detection_active unless welcome_decoy is set
             fields.append('honeypot_welcome')
-        # B3 BEHAVIOUR CAPTURE carrier — present wherever the capture module is on
-        # (both profiles resolve it on, so everywhere including the lab).
-        if _flag(player, 'telemetry_behaviour_capture'):
-            fields.append('telemetry_welcome')
+        # B3 BEHAVIOUR CAPTURE: no form field since AI detection iteration 4
+        # (2026-12-07): telemetry_welcome is DERIVED at before_next_page from
+        # the input tracer's stream (aidetection/hooks.telemetry), so nothing
+        # the browser posts under that name is trusted as the blob (an old
+        # cached page's is kept one release, aidetection/inputtrace.py).
         return fields
 
     @staticmethod
@@ -657,13 +660,9 @@ class welcome(Page):
         v = {}
         if _flag(player, 'telemetry_device_capture'):
             v['DEVICE_UA_RULES'] = common.device_ua_rules()
-        # BEHAVIOUR CAPTURE config for the shared telemetry_capture.js: it reads
-        # its target hidden-field name from here (like screenrec.js reads
-        # SCREENREC and device_capture.js reads DEVICE_UA_RULES — one
-        # pattern, no private copies). The welcome page has no per-control
-        # structure to name, so no `fields`.
-        if _flag(player, 'telemetry_behaviour_capture'):
-            v['TELEMETRY_CONFIG'] = dict(target='telemetry_welcome', page='welcome')
+        # (BEHAVIOUR CAPTURE needs no config here since iteration 4: the input
+        # tracer's INPUTTRACE comes from aidetection/hooks.page_context, like
+        # the screen recorder's SCREENREC.)
         return v
 
     @staticmethod
@@ -717,8 +716,6 @@ class welcome(Page):
             # A1 WELCOME DECOY: render the CSS-concealed decoy control only when
             # the active bot-detection module is on (Prolific). Never in the lab.
             show_welcome_decoy=aidetection_hooks.welcome_decoy_active(player),
-            # B3 BEHAVIOUR CAPTURE: render the hidden telemetry carrier + script.
-            telemetry_behaviour_capture=_flag(player, 'telemetry_behaviour_capture'),
         )
 
     # NB: there is deliberately no error_message here blocking `is_mobile`.
@@ -770,15 +767,14 @@ class welcome(Page):
                     common.set_bot_return(player.participant, common.BOT_CAUSE_WELCOME)
             common.refresh_bot_flag(player.participant)
 
-        # B3 BEHAVIOUR CAPTURE: copy the raw blob VERBATIM to the participant
-        # field (no derivation here — the AI flags are computed downstream). A
-        # no-JS submit leaves it blank, which reads as "not measured". Wrapped so
-        # a malformed blob never breaks the page (instrumentation must never break
-        # a page); the LongStringField has no byte cap, so the whole blob is kept.
+        # B3 BEHAVIOUR CAPTURE: the raw blob (telemetry_capture.js's JSON, now
+        # derived from the input tracer's stream of this page load,
+        # aidetection/hooks.telemetry) into the Player field and, verbatim, the
+        # participant field (no AI flags here — computed downstream). A no-JS
+        # submit leaves it blank, which reads as "not measured". Never raises.
         if _flag(player, 'telemetry_behaviour_capture'):
             try:
-                player.participant.telemetry_welcome = (
-                    player.field_maybe_none('telemetry_welcome') or '')
+                player.participant.telemetry_welcome = aidetection_hooks.telemetry(player, 'welcome') or ''
             except Exception:
                 pass
 

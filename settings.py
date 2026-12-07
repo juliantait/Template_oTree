@@ -611,7 +611,12 @@ DASHBOARD_RETURN_GRACE_SECONDS = 90
 # agentwatch.js (all three deleted); global.js turns a POST-result page's
 # history entry into a GET (a reload never re-posts); tabmonitor.css
 # comment. See aidetection/README.md, "The screen recorder".
-STATIC_VERSION = '43'
+# 43 -> 44 on 2026-12-07: the INPUT TRACER (AI detection iteration 4): new
+# _static/aidetection/inputtrace.js replaces pagewatch.js, pagetrace.js and
+# global/js/telemetry_capture.js (all three deleted); screenrec.js carries the
+# shared transport (AIDStream) and the page watch's window details. See
+# aidetection/README.md, "The input tracer".
+STATIC_VERSION = '44'
 
 # --- whose study this is ------------------------------------------------------
 # THE ONE PLACE A COPIED STUDY NAMES ITS INSTITUTION IN PROSE (Julian,
@@ -908,12 +913,15 @@ SESSION_CONFIG_DEFAULTS = dict(
     # docs/CODEBOOK.md §2a.
     telemetry_focus_trace=False,              # passive per-page focus/unfocused-time trace
     # BEHAVIOUR CAPTURE on the WELCOME and QUIZ pages only (bucket B / measure B3
-    # of the bot-detection spec, §D). ONE shared capture module
-    # (_static/global/js/telemetry_capture.js) re-authored from the Mission
-    # Possible tracker approach records raw passive behaviour (keystrokes, paste,
-    # mouse, scroll, tab-blur, timing) into a hidden field per page; the raw JSON
-    # rides the page's own POST into participant.telemetry_welcome /
-    # participant.telemetry_quiz. It NEVER ejects and NEVER derives anything live
+    # of the bot-detection spec, §D). Raw passive behaviour (keystrokes, paste,
+    # mouse, scroll, tab-blur, timing) per page, the Mission Possible tracker
+    # field family, into participant.telemetry_welcome /
+    # participant.telemetry_quiz. Since AI detection iteration 4 (2026-12-07)
+    # RECORDED BY THE INPUT TRACER (_static/aidetection/inputtrace.js; this key
+    # is its compat alias for these two pages: aidetection/config.py,
+    # 'input_tracer') and the JSON blob DERIVED from its stream at the page's
+    # POST, key for key what the deleted telemetry_capture.js wrote
+    # (aidetection/inputtrace.telemetry_blob). It NEVER ejects and NEVER derives anything live
     # — the AI-likelihood flags are computed EX-POST in
     # scripts/format_session_data.py. Recorded EVERYWHERE (both profiles resolve
     # it ON, including the lab), and it keeps recording even when the

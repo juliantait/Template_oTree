@@ -4,8 +4,8 @@ templates call.
 Every place where aidetection plugs into the template calls ONE function here,
 so the template files carry one line each and every decision stays in this
 folder. Importing this module registers the live message types
-('screenrec', 'agent_marker' (old pages, one release), 'pagewatch', 'pagetrace')
-on core/livechannel.py;
+('screenrec', 'inputtrace'; one release for old cached pages: 'agent_marker',
+'pagewatch', 'pagetrace') on core/livechannel.py;
 core/common.py imports it, so every worker process has them.
 
 All OFF by default (the attestation buttons excepted, default 'hidden': see
@@ -30,6 +30,10 @@ here returns the value that changes nothing.
   iteration 3 (the screen recorder, screenrec.py + triggers.py)
   focus_trace(player)            main.GameStart.before_next_page: the focus
                                  trace derived from the stream
+  iteration 4 (the input tracer, inputtrace.py)
+  telemetry(player, page_name)   before.welcome / intro.quiz before_next_page:
+                                 the behaviour-capture blob derived from the
+                                 stream (telemetry_welcome / telemetry_quiz)
   welcome_decoy_active / _armed  before.welcome (decoy split)
   dotbi_variant / dotbi_template_vars / dotbi_retry_message / dotbi_passed
                                  before.DotBiGate (retry + variant log)
@@ -41,8 +45,8 @@ NEVER RAISES into a page.
 """
 import json
 
-from aidetection import (agentmarker, aitick, attest, decoy, dotbi_retry, pagetrace,
-                         pagewatch, screenrec, triggers)
+from aidetection import (agentmarker, aitick, attest, decoy, dotbi_retry, inputtrace,
+                         screenrec, triggers)
 
 DQ_CAUSE = agentmarker.DQ_CAUSE
 
@@ -62,6 +66,10 @@ def js_vars(player, ejects):
         out.update(screenrec.js_vars(player, 'eject' if ejects else 'outro'))
     except Exception:
         pass
+    try:
+        out.update(inputtrace.js_vars(player, (out.get('SCREENREC') or {}).get('load')))
+    except Exception:
+        pass
     return out
 
 
@@ -72,11 +80,11 @@ def removed(participant):
 
 
 def install_routes():
-    """The page watch's, the page trace's and the screen recorder's beacon
-    routes. Never raises."""
-    out = pagewatch.install_beacon_route_or_note()
-    pagetrace.install_beacon_route_or_note()
-    screenrec.install_beacon_route_or_note()
+    """The screen recorder's and the input tracer's beacon routes (the
+    tracer's install also keeps the two old page watch / page trace routes,
+    one release). Never raises."""
+    out = screenrec.install_beacon_route_or_note()
+    inputtrace.install_beacon_route_or_note()
     return out
 
 
@@ -84,7 +92,7 @@ def install_routes():
 
 def before_live(player, data):
     """THE live_method of every `before` page: the shared live channel only
-    (agent_marker, pagewatch, pagetrace; each handler checks its own switch).
+    (screenrec, inputtrace, and the old types; each handler checks its own switch).
     The browser has a socket to it only while before_live_on (page_context);
     off, the page renders no live.js, as before."""
     try:
@@ -97,16 +105,15 @@ def before_live(player, data):
 
 def before_live_on(page):
     """Does this `before` page open its live socket? Only while a recorder
-    that reports over it is on: page watch, page trace, or the pre-agreement
-    marker watch. Never on the screen-out page (an ending)."""
+    that reports over it is on: the input tracer on every page (input_tracer,
+    or the old page_watch / page_trace keys), or the pre-agreement marker
+    watch. Never on the screen-out page (an ending)."""
     try:
         config = page.session.config
         from core import common
         if common.is_screened_out(page.participant):
             return False
-        return (pagewatch.enabled_for_session(page.session)
-                or pagetrace.enabled_for_session(page.session)
-                or agentmarker.pre_agreement_on(config))
+        return inputtrace.before_socket(config) or agentmarker.pre_agreement_on(config)
     except Exception:
         return False
 
@@ -157,6 +164,7 @@ def page_context(page, context):
             # the screen recorder runs on the `before` pages with or without
             # their socket (form + beacon carry it when there is none)
             extra.update(screenrec.js_vars(page.player, 'before'))
+            extra.update(inputtrace.js_vars(page.player, (extra.get('SCREENREC') or {}).get('load')))
             if extra:
                 from otree.common2 import json_dumps
                 try:
@@ -169,25 +177,26 @@ def page_context(page, context):
         # screenrec.js is loaded only where the server configured it
         # (aidetection/html/assets.html reads this)
         context['screenrec_on'] = '"SCREENREC"' in str(context.get('js_vars') or '')
+        context['inputtrace_on'] = '"INPUTTRACE"' in str(context.get('js_vars') or '')
     except Exception:
         pass
     return context
 
 
 def page_post(page):
-    """post() hook: store the final page-watch / page-trace snapshot and the
-    screen recorder's unsent batches that rode this POST, BEFORE oTree handles
-    the form. Never raises."""
+    """post() hook: store the screen recorder's and the input tracer's unsent
+    batches that rode this POST (and, one release, what an old cached page
+    posts), BEFORE oTree handles the form. Never raises."""
     try:
         screenrec.store_post(page)
     except Exception:
         pass
     try:
-        pagewatch.store_from_post(page)
+        inputtrace.store_post(page)
     except Exception:
         pass
     try:
-        pagetrace.store_from_post(page)
+        inputtrace.legacy_store_post(page)
     except Exception:
         pass
 
@@ -208,6 +217,24 @@ def focus_trace(player):
             player.focus_trace_unfocused_ms = float(ms)
     except Exception:
         pass
+
+
+# ---- the behaviour capture from the stream (inputtrace.py) ---------------------
+
+def telemetry(player, page_name):
+    """before.welcome / intro.quiz before_next_page (telemetry_behaviour_capture
+    on): the behaviour-capture blob of the load that submitted, derived from
+    the input tracer's stream (inputtrace.telemetry_blob: the old
+    telemetry_capture.js JSON, key for key), written into the page's Player
+    field (telemetry_welcome / telemetry_quiz) and returned for the caller's
+    participant copy. '' when no event of the page arrived (no JavaScript:
+    "not measured", as the old hidden input was). Never raises."""
+    try:
+        blob = inputtrace.telemetry_for_page(player, page_name)
+        setattr(player, inputtrace.TELEMETRY_PAGES[page_name], blob)
+        return blob
+    except Exception:
+        return ''
 
 
 # ---- the tab trigger (triggers.py) ---------------------------------------------

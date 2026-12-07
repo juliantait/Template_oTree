@@ -121,8 +121,12 @@ def test_off(client):
     for page, html in seen:
         check('otree-live' not in html and 'id="liveform"' not in html,
               f'OFF: {page} opens no live socket')
-        check('aidetection/pagetrace.js' not in html and 'name="ai_agree"' not in html,
-              f'OFF: {page} carries no trace script and no tick')
+        # the input tracer (iteration 4) is the template's behaviour capture
+        # on welcome (telemetry_behaviour_capture, Prolific profile): there
+        # and nowhere else on this walk
+        check((('aidetection/inputtrace.js' in html) == (page == 'welcome'))
+              and 'name="ai_agree"' not in html,
+              f'OFF: {page} carries no trace script (but the behaviour capture on welcome) and no tick')
     welcome = dict(seen)['welcome']
     check('honeypot_welcome' in welcome, 'the welcome decoy follows bot_detection (placed)')
     html = resp.text
@@ -250,12 +254,13 @@ def test_tick(client):
 
 
 def test_trace_and_post(client):
-    section('F. per-page trace on every page; the POST channel of trace and page watch')
+    section('F. per-page trace on every page (the input tracer since iteration 4); the old pages\' '
+            'POST channel of trace and page watch (kept one release)')
     s, codes = session(1, tab_monitor=True, page_trace=True, page_watch=True)
     code = codes[0]
     resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
     check(page_name_of(path_of(resp)) == 'welcome', 'on welcome')
-    check('aidetection/pagetrace.js' in resp.text and socket_url(resp.text) is not None,
+    check('aidetection/inputtrace.js' in resp.text and socket_url(resp.text) is not None,
           'a `before` page: trace script and a live socket while a recorder is on')
     idx = page_index(resp)
     send(client, socket_url(resp.text), {'type': 'pagetrace', 'trace': {
@@ -283,7 +288,7 @@ def test_trace_and_post(client):
           'the final page-watch snapshot over the beacon limit rode the POST')
     resp, seen = walk_to(client, code, 'instructing', start=r)
     for page, html in seen:
-        check('aidetection/pagetrace.js' in html, f'the trace script is on {page}')
+        check('aidetection/inputtrace.js' in html, f'the trace script is on {page}')
     idx2 = page_index(resp)
     cr = client.post('/pagetrace_beacon', data=json.dumps(
         {'pc': code, 'trace': {'page': f'intro/instructing#{idx2}', 't_epoch': 3, 'dur': 4, 'seq': 1}}))

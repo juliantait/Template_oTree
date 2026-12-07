@@ -66,10 +66,11 @@ journey asserts the opposite: no page carries any of it. Run it both ways.
 Iteration 2 (2026-12-07) adds to ON: the pre-agreement watcher on the `before`
 pages (record mode, over their live socket), the required AI tick on the
 agreement page, the DOT-BI retry, tab_record_only and the per-page trace: the
-journey carries each page's final trace on its POST, exactly as
-pagetrace.js's form channel does (Results, never submitted, by the trace
-beacon), and asserts participant.page_trace holds an entry for EVERY page of
-the sequence, the `before` pages included. (This HTTP walk runs no
+journey carries each page's input-tracer stream on its POST, exactly as
+inputtrace.js's form channel does (Results, never submitted, by the tracer's
+beacon; iteration 4 replaced pagetrace.js), and asserts participant.page_trace
+(now DERIVED from that stream) holds an entry for EVERY page of the sequence,
+the `before` pages included. (This HTTP walk runs no
 JavaScript, so it proves the server side of every page; that the script
 itself reports from every page in a real browser is
 scripts/tests/aidetection2_browser_check.py.) OFF asserts the reverse: no
@@ -389,12 +390,12 @@ def journey(base, config, label, extra=None, dump_key=None):
         if trace_key and trace_key not in trace_keys:
             trace_keys.append(trace_key)
         if name in ('Results', 'Ended'):
-            if recorders_on and trace_key:
-                # Results is never submitted: its last trace / snapshot go by beacon
-                s.post(base + '/pagetrace_beacon', data=json.dumps(
-                    {'pc': p_code, 'trace': {'page': trace_key, 't_epoch': 1, 'dur': 1, 'seq': 1}}))
-                s.post(base + '/pagewatch_beacon', data=json.dumps(
-                    {'pc': p_code, 'snap': {'page': trace_key, 't_epoch': 1, 'dur': 1}}))
+            _it = js_vars_of(r.text).get('INPUTTRACE') or {}
+            if recorders_on and trace_key and _it:
+                # Results is never submitted: its stream goes by the tracer's beacon
+                s.post(base + '/inputtrace_beacon', data=json.dumps(
+                    {'pc': p_code, 'load': _it.get('load'), 'pi': _it.get('pi'), 'pg': _it.get('pg'),
+                     'b': [[1, [[0, 'L', {'t0': 1}], [5, 'X', 'link']]]]}))
             break             # a terminal page: stop here and inspect the record
 
         fp = FormParser()
@@ -440,12 +441,14 @@ def journey(base, config, label, extra=None, dump_key=None):
             payload['screenrec_final'] = json.dumps({
                 'load': _sr.get('load'), 'pi': _sr.get('pi'), 'pg': _sr.get('pg'),
                 'b': [[1, [[0, 'L', {}], [100, 'B'], [1600, 'F'], [2000, 'X', 'submit']]]]})
-        if recorders_on and trace_key:
-            # what pagetrace.js's / pagewatch.js's form channels add at the
-            # submit (hidden inputs the scripts create, so not parsed inputs)
-            payload['pagetrace_final'] = json.dumps(
-                {'page': trace_key, 't_epoch': 1, 'dur': 1, 'seq': 1, 'fields': {}})
-            payload['pagewatch_final'] = json.dumps({'page': trace_key, 't_epoch': 1, 'dur': 1})
+        _it = js_vars_of(r.text).get('INPUTTRACE') or {}
+        if recorders_on and trace_key and _it:
+            # what inputtrace.js's form channel adds at the submit (a hidden
+            # input the script creates, so not a parsed input); the server
+            # derives page_trace / page_watch from it
+            payload['inputtrace_final'] = json.dumps({
+                'load': _it.get('load'), 'pi': _it.get('pi'), 'pg': _it.get('pg'),
+                'b': [[1, [[0, 'L', {'t0': 1}], [5, 'X', 'submit']]]]})
         post_url = fp.action if (fp.action and fp.action.startswith('http')) else r.url
         r = s.post(post_url, data=payload, allow_redirects=True)
 
