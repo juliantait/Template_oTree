@@ -353,35 +353,66 @@ def online_observations_section(admin, correct):
     through /data and rendered by the served page's own stateHTML."""
     section('D8b. online observations: AI marker + side panel next to the tab '
             'count; nothing at zero; nothing in the lab')
+    MS = lambda t, eid: [t, 'MS', eid, 'claude_icon', 100]          # noqa: E731
     from aidetection import triggers as _trig
 
-    def walked(config_name, **fields):
+    pre_pages = []
+
+    def pre_sighting(client, code, eid, stop):
+        """A REAL marker showing on a `before` page (before the agreement):
+        walk past the first page, send the batch on that entry page's own
+        socket. Returns the stored log's new entry mode."""
+        _, _, resp = walk(client, code, correct, stop_after=stop,
+                          headers=DESKTOP)
+        pre_pages.append(page_name_of(path_of(resp)))
+        url, sr = page_live(resp.text)
+        if url:
+            send_screenrec(client, url, sr, 1, [MS(100, eid)])
+        log = ot.participant_vars(code).get('agent_marker_log') or []
+        return [e.get('mode') for e in log if e.get('event_id') == eid]
+
+    def walked(config_name, pre=False, **fields):
         s = ot.create_session(config_name, num_participants=2,
                               modified_session_config_fields=fields)
         codes = ot.participant_codes(s)
         client = ot.client()
+        # the first page SUBMITTED, so the sighting lands on the next entry
+        # page: Prolific has no lab hold screen, the lab has no ID page.
+        stop = 'startpage' if config_name == 'lab' else 'welcome'
+        modes = pre_sighting(client, codes[0], 'pre-0', stop) if pre else None
         _, _, resp = walk(client, codes[0], correct, stop_after='quiz',
                           headers=DESKTOP)
         url, sr = page_live(resp.text)
-        return s, codes, client, url, sr, resp
+        return s, codes, client, url, sr, resp, modes
 
-    MS = lambda t, eid: [t, 'MS', eid, 'claude_icon', 100]          # noqa: E731
     MC = lambda t, eid: [t, 'MC', eid, 'claude_icon', 900]          # noqa: E731
     SIDE = lambda t, eid: [t, 'D', eid, 4000, 'b', 0]               # noqa: E731
 
     # --- 1. PROLIFIC, marker ARMED at 'remove' ------------------------------
-    pro, pcodes, pc, purl, psr, presp = walked('prolific',
-                                               ai_agent_marker='remove')
+    pro, pcodes, pc, purl, psr, presp, pmodes = walked(
+        'prolific', pre=True, ai_agent_marker='remove',
+        ai_agent_marker_pre_agreement=True)
+    check(pmodes == ['pre_agreement'],
+          f"a REAL showing on the entry page {pre_pages[-1]} was logged "
+          f"pre-agreement (modes {pmodes})")
     check(purl is not None and psr.get('load'),
           f"the participant is on a monitored page with a live socket and the "
           f"recorder (page {page_name_of(path_of(presp))})")
     _, rows = rows_by_code(admin, pro)
-    r0 = rows[pcodes[0]]
+    rp = rows[pcodes[0]]
+    check(rp['ai_marker_before'] == 1 and rp['ai_marker_count'] is None
+          and rp['ai_marker_max'] is None,
+          f"PRE-AGREEMENT only: the sighting ships apart from the counted number "
+          f"(before {rp['ai_marker_before']}, counted {rp['ai_marker_count']})")
+    walk(ot.client(), pcodes[1], correct, stop_after='quiz', headers=DESKTOP)
+    _, rows = rows_by_code(admin, pro)
+    r0 = rows[pcodes[1]]
     check(r0['ai_marker_count'] is None and r0['side_panel_count'] is None
           and r0['ai_marker_showing'] is False
+          and r0['ai_marker_before'] is None
           and r0['side_panel_suspect'] is False,
-          'ZERO: nothing recorded yet -> no marker and no side-panel value '
-          '(no pill, never a "0")')
+          'ZERO: an active participant with nothing recorded -> no marker, no '
+          'pre-agreement and no side-panel value (no pill, never a "0")')
     send_screenrec(pc, purl, psr, 1, [MS(100, 'm1')])
     send_screenrec(pc, purl, psr, 2, [[3000, 'B'], SIDE(7000, 's1'),
                                       [7500, 'F'], [8000, 'B'],
@@ -407,17 +438,28 @@ def online_observations_section(admin, correct):
     check(rows[pcodes[1]]['ai_marker_count'] is None
           and rows[pcodes[1]]['side_panel_count'] is None,
           'the other participant in the same session shows nothing')
+    check(r1['ai_marker_before'] == 1,
+          'the pre-agreement sighting stays next to the counted one')
     page = admin.get(f'{URL}/{pro.code}').text
-    cells = render_state_cells(page, [r0, r1])
+    cells = render_state_cells(page, [r0, r1, rp])
     check(cells is not None,
           'the served stateHTML ran in node (node is required for this check)')
     if cells:
-        (t0, h0), (t1, h1) = cells
-        check('🤖' not in t0 and '◧' not in t0 and 'panel' not in t0,
+        (t0, h0), (t1, h1), (tp, hp) = cells
+        check('🤖' not in t0 and '◧' not in t0 and 'panel' not in t0
+              and 'before' not in t0,
               f'ZERO renders no observation pill (cell text {t0!r})')
-        check(f'🤖 1 of {expected_max} now' in t1 and '◧ panel 2' in t1,
-              f'PRESENCE: the cell reads "🤖 1 of {expected_max} now" and '
-              f'"◧ panel 2" (cell text {t1!r})')
+        check(f'🤖 1 of {expected_max} now · +1 before' in t1
+              and '◧ panel 2' in t1,
+              f'PRESENCE: the cell reads "🤖 1 of {expected_max} now · +1 '
+              f'before" and "◧ panel 2" (cell text {t1!r})')
+        check('<span class="sp-before">' in h1,
+              'the pre-agreement segment is its own (blue) span inside the '
+              'red pill, so red stays on the counted number')
+        check('🤖 before 1' in tp and 'spill-ai spill-observe' in hp
+              and ' of ' not in tp,
+              f'pre-agreement ONLY renders its own blue pill "🤖 before 1" '
+              f'(cell {tp!r})')
         check('spill-ai spill-monitor' in h1 and 'spill-panel spill-observe' in h1,
               'armed marker = the tab count\'s outlined red; side panel = '
               'informational blue (record-only)')
@@ -446,7 +488,7 @@ def online_observations_section(admin, correct):
           'beside it; the side-panel condition stays')
 
     # --- 2. PROLIFIC, marker 'record' (record-only) and a finished row ------
-    rec, rcodes, rc, rurl, rsr, _ = walked('prolific', ai_agent_marker='record')
+    rec, rcodes, rc, rurl, rsr, _, _ = walked('prolific', ai_agent_marker='record')
     send_screenrec(rc, rurl, rsr, 1, [MS(100, 'r1')])
     _, rows = rows_by_code(admin, rec)
     rr = rows[rcodes[0]]
@@ -474,7 +516,10 @@ def online_observations_section(admin, correct):
           'limit goes')
 
     # --- 3. THE LAB: the same real events, recorded, and NOTHING shown ------
-    lab, lcodes, lc, lurl, lsr, _ = walked('lab', ai_agent_marker='remove')
+    lab, lcodes, lc, lurl, lsr, _, lmodes = walked('lab', pre=True,
+                                                   ai_agent_marker='remove')
+    check(lmodes == ['pre_agreement'],
+          f'the lab logged a real pre-agreement sighting too (modes {lmodes})')
     send_screenrec(lc, lurl, lsr, 1, [MS(100, 'l1')])
     send_screenrec(lc, lurl, lsr, 2, [[3000, 'B'], SIDE(7000, 'ls1'),
                                       [7500, 'F']])
@@ -492,13 +537,15 @@ def online_observations_section(admin, correct):
         lr = lrows[code]
         check(lr['ai_marker_count'] is None and lr['ai_marker_max'] is None
               and lr['ai_marker_showing'] is False
+              and lr['ai_marker_before'] is None
               and lr['side_panel_count'] is None
               and lr['side_panel_suspect'] is False,
               f'LAB: nothing ships for {code}, whatever is stored')
     lpage = admin.get(f'{URL}/{lab.code}').text
     cells = render_state_cells(lpage, [lrows[c] for c in lcodes])
     if cells:
-        check(all('🤖' not in t and '◧' not in t for t, _ in cells),
+        check(all('🤖' not in t and '◧' not in t and 'before' not in t
+                  for t, _ in cells),
               f'LAB: no observation pill renders ({[t for t, _ in cells]!r})')
 
     # --- 4. the TAB count follows the trigger's level -----------------------

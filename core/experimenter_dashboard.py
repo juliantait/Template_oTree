@@ -1603,6 +1603,29 @@ def _count_or_none(value):
     return n if n >= 1 else None
 
 
+def _no_observations() -> dict:
+    """The all-empty observation keys: no pill of any kind."""
+    return dict(ai_marker_count=None, ai_marker_max=None, ai_marker_level=None,
+                ai_marker_showing=False, ai_marker_before=None,
+                side_panel_count=None, side_panel_suspect=False)
+
+
+def _pre_agreement_showings(v):
+    """How many marker showings the `before` pages logged (phase 'shown',
+    mode agentmarker.PRE_MODE), as an int >= 1, else None. Each entry is one
+    deduped (event_id, 'shown') — agentmarker.apply logs a resend once — so
+    this is a count of entries, not of re-reports. Never raises."""
+    try:
+        from aidetection import agentmarker
+        log = v.get(agentmarker.LOG_FIELD) or []
+        n = sum(1 for e in log if isinstance(e, dict)
+                and e.get('phase') == 'shown'
+                and e.get('mode') == agentmarker.PRE_MODE)
+    except Exception:
+        return None
+    return n if n >= 1 else None
+
+
 def _online_observations(v, pp, ctx, terminal, finished) -> dict:
     """THE SCREEN RECORDER'S LIVE ONLINE OBSERVATIONS for one row, next to the
     tab count (.claude/decisions/dashboard.md, 2026-12-07). Keys:
@@ -1626,6 +1649,12 @@ def _online_observations(v, pp, ctx, terminal, finished) -> dict:
                           rule's own reading of "still showing"); active rows
                           only, so a showing left open by a closed tab cannot
                           shout forever.
+      ai_marker_before    showings seen on the `before` pages, BEFORE the
+                          agreement (agent_marker_log entries phase 'shown',
+                          mode 'pre_agreement': logged, never counted, nobody
+                          warned). Shown because Julian asked for them
+                          (2026-12-07), but kept APART from the counted number:
+                          informational only, never part of the "of N".
       side_panel_count    screen_side_panel_count (screenrec.reader_columns):
                           departures past the threshold with the tab VISIBLE.
                           The side-panel trigger is record-only, always.
@@ -1643,9 +1672,7 @@ def _online_observations(v, pp, ctx, terminal, finished) -> dict:
     row that ended for another reason; only the marker's own removal (exit -9,
     or the flag) drops the marker count, because the terminal 🤖 pill says it.
     Never raises: a failure is no pill."""
-    out = dict(ai_marker_count=None, ai_marker_max=None, ai_marker_level=None,
-               ai_marker_showing=False, side_panel_count=None,
-               side_panel_suspect=False)
+    out = _no_observations()
     try:
         if not ctx.get('online_obs'):
             return out
@@ -1659,6 +1686,10 @@ def _online_observations(v, pp, ctx, terminal, finished) -> dict:
             out['ai_marker_level'] = level
             if active and level == 'remove':
                 out['ai_marker_max'] = ctx.get('marker_max')
+        if level != 'off' and not marker_dq:
+            out['ai_marker_before'] = _pre_agreement_showings(v)
+            if out['ai_marker_before'] is not None:
+                out['ai_marker_level'] = level
         if active and level != 'off' and not marker_dq:
             try:
                 from aidetection import agentmarker
@@ -1673,9 +1704,7 @@ def _online_observations(v, pp, ctx, terminal, finished) -> dict:
         out['side_panel_suspect'] = (v.get('screen_side_panel') == 'suspect')
     except Exception:
         logger.exception('[dashboard] online observations failed')
-        return dict(ai_marker_count=None, ai_marker_max=None,
-                    ai_marker_level=None, ai_marker_showing=False,
-                    side_panel_count=None, side_panel_suspect=False)
+        return _no_observations()
     return out
 
 
@@ -3487,6 +3516,9 @@ tr.unmapped-row td.c-label { box-shadow: inset 4px 0 0 var(--dash-unmapped); }
    COLOUR RULE above. */
 .spill-observe { background: var(--card-bg); border-color: var(--accent);
   color: var(--accent); }
+/* PRE-AGREEMENT sightings inside the 🤖 pill: the informational blue on the
+   VALUE, so a red (removable) pill keeps red only on the counted number. */
+.spill .sp-before { color: var(--accent); font-weight: 600; }
 
 /* The two colours base.css has no token for: an operator-screen amber and the
    unrecognised-app violet. Declared as tokens rather than inlined so the row
@@ -3898,7 +3930,28 @@ function stateHTML(row) {
      informational, nobody is removed for it (record-only, 'warn', the
      side panel always, a finished row). Conditions, so they stay on a
      finished row. 🤖 is the marker removal's own emoji, as 👀 is the tab
-     DQ's. */
+     DQ's.
+     PRE-AGREEMENT SIGHTINGS (ai_marker_before; Julian, 2026-12-07): showings
+     on the `before` pages, logged but never counted. ALWAYS BLUE and never
+     part of the "of N": inside the 🤖 pill as a separate ".sp-before" segment
+     ("🤖 1 of 2 · +1 before", the segment in accent blue even inside a red
+     pill, so the red stays on the number that can remove), or, with nothing
+     counted, as their own blue pill "🤖 before 1". One pill either way: the
+     State column's width budget. */
+  var aiBefore = row.ai_marker_before != null
+      ? '<span class="sp-before"> · +' + esc(row.ai_marker_before) +
+        ' before</span>' : '';
+  var aiBeforeTitle = row.ai_marker_before != null
+      ? ' Also seen ' + row.ai_marker_before + '× BEFORE the agreement ' +
+        '(the entry pages): recorded only, never counted, nobody warned.' : '';
+  if (row.ai_marker_count == null && !row.ai_marker_showing &&
+      row.ai_marker_before != null)
+    pills.push('<span class="spill spill-ai spill-observe" title="' +
+               esc('AI-assistant panel seen on the entry pages, before the ' +
+                   'agreement: ' + row.ai_marker_before + '×. Recorded only, ' +
+                   'never counted toward removal, the participant saw ' +
+                   'nothing.') + '">🤖 before ' + esc(row.ai_marker_before) +
+               '</span>');
   if (row.ai_marker_count != null || row.ai_marker_showing) {
     var aiArmed = row.ai_marker_max != null ||
                   (row.ai_marker_showing && row.ai_marker_level === 'remove');
@@ -3910,14 +3963,15 @@ function stateHTML(row) {
                      : row.ai_marker_level === 'warn'
                        ? 'the participant is warned each time, never removed'
                        : 'recorded only, the participant sees nothing') +
-                  (row.ai_marker_showing ? '. Showing NOW on their page.' : '');
+                  (row.ai_marker_showing ? '. Showing NOW on their page.' : '') +
+                  aiBeforeTitle;
     pills.push('<span class="spill spill-ai ' +
                (aiArmed ? 'spill-monitor' : 'spill-observe') +
                '" title="' + esc(aiTitle) + '">🤖 ' +
                (row.ai_marker_count != null ? esc(row.ai_marker_count) : '') +
                (row.ai_marker_max != null && row.ai_marker_count != null
                   ? ' of ' + esc(row.ai_marker_max) : '') +
-               (row.ai_marker_showing ? ' now' : '') + '</span>');
+               (row.ai_marker_showing ? ' now' : '') + aiBefore + '</span>');
   }
   if (row.side_panel_count != null || row.side_panel_suspect)
     pills.push('<span class="spill spill-panel spill-observe" title="' +

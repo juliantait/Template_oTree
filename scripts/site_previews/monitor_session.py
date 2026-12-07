@@ -72,8 +72,8 @@ WHAT THE FIXTURE EXERCISES (one row each unless combined, per the row budget)
     * NEW: all four terminal/ejection pills (on the four online rows), a live
       tab-monitor count climbing towards its limit on an in-progress row, and
       the awaiting-return pill on a finished row with no "back" click recorded
-      (and, since 2026-12-07, the screen recorder's AI-marker count "🤖 1 of 2"
-      next to the tab count on A7; measured to stay on one line at 1920)
+      (and, since 2026-12-07, the screen recorder's AI-marker count "🤖 1 of 2
+      · +1 before" next to the tab count on A7; measured to stay on one line at 1920)
       — the last two riding LAB seats (A7 and B3), because the demo shows the
       lab labels carrying the full pill vocabulary rather than spending a scarce
       online row on each.
@@ -194,6 +194,7 @@ def _row(label, step, **kw):
         ai_marker_max=None,
         ai_marker_level=None,
         ai_marker_showing=False,
+        ai_marker_before=None,   # showings before the agreement (blue, uncounted)
         side_panel_count=None,
         side_panel_suspect=False,
         entry_only=False,
@@ -314,7 +315,10 @@ ROWS = [
          monitor_count=2, monitor_max=3,
          # …and NEXT TO IT the screen recorder's AI-panel marker count, armed
          # at 'remove' (an online-only observation, like the tab count).
-         ai_marker_count=1, ai_marker_max=2, ai_marker_level='remove'),
+         # plus one sighting on the entry pages before the agreement (the
+         # blue "· +1 before" segment, never part of the "of N").
+         ai_marker_count=1, ai_marker_max=2, ai_marker_level='remove',
+         ai_marker_before=1),
 
     # STALLED ON A TASK ROUND: the second amber phase, judged against the
     # per-round 3:00 threshold rather than the intro's 8:00.

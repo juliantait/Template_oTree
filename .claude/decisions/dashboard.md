@@ -16,10 +16,20 @@ Two CONDITION pills join the tab count (`_online_observations` +
 
 - **🤖 AI-panel marker** = `agent_marker_count`, the marker rule's own count of
   distinct counted showings (not a re-count of `agent_marker_log`: one
-  definition of "a showing"; pre-agreement sightings are logged, never counted,
-  and so not shown). `… now` while a counted showing is open on the page the
-  participant is on (`agentmarker._open_index`, the rule's own reading),
-  active rows only. 🤖 is the marker removal's own emoji, as 👀 is the tab DQ's.
+  definition of the number the rule removes on). `… now` while a counted
+  showing is open on the page the participant is on
+  (`agentmarker._open_index`, the rule's own reading), active rows only. 🤖 is
+  the marker removal's own emoji, as 👀 is the tab DQ's.
+- **Pre-agreement sightings ARE shown (Julian decided, 2026-12-07)**: the
+  `agent_marker_log` entries with phase `shown` and mode `pre_agreement` (the
+  `before` pages; logged once per showing, never counted, nobody warned), as
+  `ai_marker_before`. They are kept APART from the counted number, which stays
+  exactly the rule's: never in the "of N", always informational BLUE. With a
+  counted showing they ride INSIDE the 🤖 pill as a blue `.sp-before` segment
+  (`🤖 1 of 2 · +1 before`), so a red pill keeps red on the counted number
+  only; with none counted they are their own blue pill (`🤖 before 1`). One
+  🤖 pill either way, for the 14% width budget (measured: A7's
+  `👀 2 of 3` + `🤖 1 of 2 · +1 before` stays on one line at 1920).
 - **◧ panel** = `screen_side_panel_count` (visible-tab departures past the
   threshold), `· suspect` when `screen_side_panel == 'suspect'`; shown when
   either is set. The side-panel trigger is record-only by decision, so this pill
@@ -56,17 +66,22 @@ Two CONDITION pills join the tab count (`_online_observations` +
   budget is 14% for State, the same reasoning as the waiting-for pill); showing
   `screen_tab_count` as well (on Prolific the armed tab count is the
   operator-relevant number; the record-only total is analysis, in the export);
-  showing pre-agreement marker sightings (a second definition of a showing).
+  adding pre-agreement sightings INTO the counted number (it would stop being
+  the number the rule removes on), and a separate pre-agreement pill next to a
+  counted one (a third pill in a 14% column).
 
 **Enforced:** `scripts/tests/dashboard_test.py` D8b (real recorder batches on a
 real monitored page's socket, then `/data` and the served `stateHTML` run in
-node: armed "🤖 1 of 2 now" + "◧ panel 2", zero renders nothing, record-only
+node: armed "🤖 1 of 2 now · +1 before" + "◧ panel 2" (the pre-agreement
+sighting a real showing on the ConfirmProlificID page's socket), pre-agreement
+only "🤖 before 1" in blue, zero renders nothing, record-only
 bare blue count, finished keeps the condition without the limit, marker DQ
 drops the count, a lab session with the same stored data ships and renders
 nothing, `trigger_tab='warn'` count without a limit; red with the lab gate
-removed, zero let through, the marker count dropped, the panel pill removed, or
-the tab limit shipped at warn). The site preview's A7 seat carries "🤖 1 of 2"
-next to "👀 2 of 3" (`check_site_previews.py`).
+removed, zero let through, the marker count dropped, the panel pill removed,
+the tab limit shipped at warn, the pre-agreement value dropped, counted
+showings let into it, its own pill removed, or its zero let through). The site preview's A7 seat carries "🤖 1 of 2 · +1
+before" next to "👀 2 of 3" (`check_site_previews.py`).
 
 ---
 

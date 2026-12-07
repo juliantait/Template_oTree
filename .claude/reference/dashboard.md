@@ -36,7 +36,9 @@ only, never in the lab; `.claude/decisions/dashboard.md`, 2026-12-07): next to
 the tab count `👀 2 of 3`, the AI-panel marker `🤖 1 of 2` (`agent_marker_count`;
 "of N" and outlined red only while the marker rule can still remove them, i.e.
 level `remove` on an active row; `now` while the panel is showing on their
-current page) and the side panel `◧ panel 2 · suspect`
+current page; showings on the entry pages before the agreement, never counted,
+ride along in blue as `· +1 before`, or alone as a blue `🤖 before 1`) and the
+side panel `◧ panel 2 · suspect`
 (`screen_side_panel_count`, `screen_side_panel`; record-only, always outlined
 blue). Nothing at zero. They are conditions: they stay on a finished row. The
 tab count itself follows the tab trigger's level (`warn` / `remove`; "of N"
