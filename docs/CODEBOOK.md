@@ -847,7 +847,7 @@ fields** (one row per person). Two buckets, and the split is load-bearing:
 | `bot_detection_cause` | A | `''` · `honeypot_welcome` · `dot_bi` | Which ejector fired. This is what keeps the two `-5` populations apart in the export. |
 | `honeypot_results_failed` | B | `0` complied-or-never-reached · `10` reached-Results-and-didn't-tick | The results-stage "Completed" checkbox on the terminal `Results` page (label is a decoy; the field name is the truth). It is a LIVE field, not a form field: **the default is the trip** — reaching `Results` records `10`, and only ticking the box (pushed over the live socket) records `0`. So `10` = a completer who did not tick (or has no JS); `0` = complied, **or** a non-completer who never reached `Results` (disambiguate with `exit_code`). Record-only — a careful human who forgot to tick, or a no-JS human, is a harmless ex-post flag, never an ejection. The distinctive `10` sets it apart from the `1`-coded honeypots at a glance. |
 | `bot_flag` | derived | `''` · `flag` · `screened` | READER-FACING verdict (mirrors `tab_monitor_flag`): `screened` = a bucket-A ejector removed them (`-5`); `flag` = a bot signal is present but they were not ejected (a tripped honeypot, or a wrong DOT-BI answer on a disarmed run) — a covariate, not a removal; `''` = nothing (clean OR never reached; cross-check `exit_code`). Derived in one place (`common.derive_bot_flag`) from the raw columns, which stay the datum. |
-| `telemetry_welcome` / `telemetry_quiz` | B | raw JSON blob, or `''` | Passive behaviour capture on the welcome and quiz pages (keystrokes, paste, mouse, scroll, tab-blur, timing). Since 2026-12-07 (AI detection iteration 4) recorded by the input tracer and the blob DERIVED from its stream at the page's POST, key for key the JSON the old `telemetry_capture.js` wrote (same keys, same order, same meaning; proven by `scripts/tests/inputtrace_legacy_equivalence_test.py`); never flagged live. Also `before.Player.telemetry_welcome` / `intro.Player.telemetry_quiz` (per round). One difference: a page submitted by script with `form.submit()` (no submit event) used to post the capture's last 2-second snapshot; the derived blob ends at the actual submit. **Blank means "not measured"** (no JS, or the module off), never "clean". |
+| `telemetry_welcome` / `telemetry_quiz` | B | raw JSON blob, or `''` | Passive behaviour capture on the welcome and quiz pages (keystrokes, paste, mouse, scroll, tab-blur, timing). Since 2026-12-07 (AI detection iteration 4) recorded by the input tracer and the blob DERIVED from its stream at the page's POST, key for key the JSON the old `telemetry_capture.js` wrote (same keys, same order, same meaning; proven by `scripts/tests/inputtrace_legacy_equivalence_test.py`); never flagged live. Also `before.Player.telemetry_welcome` / `intro.Player.telemetry_quiz` (per round). One difference: a page submitted by script with `form.submit()` (no submit event) used to post the capture's last 2-second snapshot; the derived blob ends at the actual submit (a fix, decided 2026-12-07: the data ends at the real submit). A blob the browser posts under these names is no longer read (the old cached pages' compatibility ended 2026-12-07). **Blank means "not measured"** (no JS, or the module off), never "clean". |
 
 **The derived AI-likelihood flags are NOT live columns — they are produced
 EX-POST** by `scripts/format_session_data.py`, which parses the raw telemetry
@@ -877,8 +877,11 @@ record it in the Analyst quick start's exclusions.
 ## AI detection (`aidetection/`, 2026-12-06 / 2026-12-07): the screen recorder, the input tracer, AI-panel markers, AI notice and tick, self-report, page watch, page trace, attestation, DOT-BI retry, decoy split, tab record-only
 
 Ported from the Experts study. **Every module is OFF by default but the
-attestation buttons** (`ai_attest_buttons='hidden'`, which records nothing): a
-study that never switches one on has these columns blank (participant fields
+attestation buttons** (`ai_attest_buttons='hidden'`, which records nothing);
+both recruitment profiles switch on the two recorders, the screen recorder and
+the input tracer (`screen_*`, `input_*`, `screen_log`, `input_log` are filled
+for every participant with JavaScript). A study that never switches a module on
+has its columns blank (participant fields
 are never initialised; `outro.Player.ai_self_report` and `before.Player.ai_agree`
 exist but stay empty). Switches, cost and evidence per module:
 `aidetection/README.md`. The session config says what ran: `ai_agent_marker`,
@@ -887,17 +890,38 @@ exist but stay empty). Switches, cost and evidence per module:
 `dotbi_retry`, `welcome_decoy`, `welcome_decoy_armed`, `tab_record_only`,
 `screen_recorder`, `trigger_tab`, `input_tracer`.
 
-**The input tracer (2026-12-07, iteration 4).** One script records what
-happens INSIDE the page: the pointer path (sampled), every press / release /
-click with its context, keystroke TIMES (never the keys), every value change
-by field NAME (never the value), paste / copy (never the contents), hand-back
-timing (first input, idle gaps, the submit). Record-only everywhere, the lab
-included. It runs on every page with `input_tracer` (or the old keys
-`page_watch` / `page_trace`, now aliases), and only on the welcome and quiz
-pages with just `telemetry_behaviour_capture` (the Prolific profile). Three
-older columns are DERIVED from its stream (with the screen recorder's for
-their window half), under the same keys and shapes as before: `page_watch`,
-`page_trace` (rows below) and `telemetry_welcome` / `telemetry_quiz` (above).
+**The input tracer (2026-12-07, iteration 4; on in both recruitment
+profiles).** One script records what happens INSIDE the page: the pointer
+path (sampled), every press / release / click with its context, keystroke
+TIMES (never the keys), every value change by field NAME (never the value),
+paste / copy (never the contents), hand-back timing (first input, idle gaps,
+the submit). Record-only everywhere, the lab included; nothing is shown. It
+runs on every page, welcome to the end, with `input_tracer` (on in BOTH
+profiles since 2026-12-07; or the old keys `page_watch` / `page_trace`, now
+aliases); a session created before `input_tracer` existed with just
+`telemetry_behaviour_capture` ran it on the welcome and quiz pages only.
+Three older columns are DERIVED from its stream (with the screen recorder's
+for their window half), under the same keys and shapes as before:
+`telemetry_welcome` / `telemetry_quiz` (above, written at the page's POST),
+and `page_watch` / `page_trace` (rows below), which since 2026-12-07 are
+BUILT AT EXPORT and never stored during the study.
+
+| Column | Values | Meaning |
+|---|---|---|
+| `input_paste_count` | blank · integer | Paste events, every page (never the contents). |
+| `input_copy_count` | blank · integer | Copy events, every page. |
+| `input_value_no_pointer` | blank · integer | Value changes reported by an input / change event with no pointer and no key within 300 ms before: autofill, a password manager, or a script / agent filling a field. Humans produce some (autofill on the ID page). |
+| `input_value_no_event` | blank · integer | Values that changed with NO input / change event at all, found by the tracer's 250 ms poll: set by a script. |
+| `input_teleports` | blank · integer | Pointer jumps > 300 px with no path between (a move, or a press away from the last position). |
+| `input_reentry_jumps` | blank · integer | The same jump right after the pointer left the page or the window lost focus (usually human: the pointer came back elsewhere). |
+| `input_click_no_approach` | blank · integer | Presses with no approach path (at most one move in the 300 ms before, that move > 100 px). |
+| `input_untrusted` | blank · integer | Untrusted clicks (`isTrusted` false: dispatched by a script or extension) and untrusted submits. A click within 100 ms after a trusted key is the template's own keyboard shortcut (Enter, arrow keys) and is NOT counted. |
+| `input_fast_keys` | blank · integer | Trusted keydowns closer than 15 ms to the one before (faster than typing rollover usually is). |
+| `input_suspect` | blank · `''` · `suspect` | **DRAFT RULE, record-only, for the owner to confirm:** `suspect` when ONE page load shows at least two of: an untrusted click or submit; a value set with no event; >= 3 value changes with no pointer or key near; >= 2 teleports + clicks without approach; >= 10 fast keydown gaps. Never a verdict, never acted on; no human base rate yet (the lab's data will give it). |
+
+All `input_*` are summed over every page load of `input_log`, refreshed as the
+stream arrives, blank when the tracer never ran (no JavaScript, or a session
+without it).
 
 | Column | Values | Meaning |
 |---|---|---|
@@ -930,8 +954,8 @@ for every participant whose session ran the recorder.
 | `agent_marker_log` | blank · list | One entry per event: `event_id`, `phase` (`shown` / `cleared` / `stuck` / `reload` / `appear` / `disappear`), `marker` (`codex_overlay`, `codex_favicon`, `codex_sidebar`, `claude_icon`), `ms` (since page load), `client_t`, `page_index`, `page`, `app`, `round`, `mode` (what applied: `record` on outro pages and on a page where `stuck` was logged; `pre_agreement` on a `before` page: never counted; since 2026-12-07 on every `before` page whenever the marker trigger is not `off`, before that only with `ai_agent_marker_pre_agreement` on), `ts` (server time), `counted`. Capped at 300 entries, first kept. |
 | `agent_marker_disqualified` | blank · `True` | Removed by the marker rule; `exit_code` is `-9`. |
 | `participant_extra['agent_marker_stale']` | list | Marker reports from a stale tab (another page index): logged, never counted. |
-| `page_watch` | blank · dict | The page watch (`page_watch` on): one snapshot per page LOAD (every page, the `before` pages included), key `app/Page#index` with the app's name IN THE URL (`Introduction/quiz#7`; `@n` for the n-th load of the same page). Since 2026-12-07 DERIVED on the server: its input half (`path`, `clk`, `der`, `hb`, the pointer counts) from `input_log`, its window half (`win`, `focus`, `pres` intervals, `inj`) from `screen_log`; same keys and shapes as before (`seq` now counts the batches, not the old snapshots). Content: window and screen sizes and changes, focus departures, pointer presence and sampled path, clicks with hold times, hand-back timing (first input, idle gaps, submit), injected DOM nodes (browser extensions). Never key identities, field values or clipboard contents. `rx` says which channel brought it (`live`, `form` = the final snapshot on the page's own POST, `beacon`). Can be a few hundred kB per participant. `participant_extra['page_watch_dropped']` counts snapshots dropped by the size caps. |
-| `page_trace` | blank · dict | The per-page trace (`page_trace` on): one blob per page LOAD, keyed like `page_watch`, on every page from the first to Results; since 2026-12-07 DERIVED from `input_log` (+ `screen_log` for `tab_hidden` / `window_blurred` / the blur entries of `event_log`), same keys as before: counts (mouse moves, clicks, scrolls, keydowns), `key_times` (ms since load), `paste_detected` / `copy_detected`, `max_input_jump` / `field_max_jump`, `tab_hidden`, `window_blurred`, `event_log`, and `fields` per input name (`keydowns`, `inputs`, `changes`, `set_without_keydown`, `pointer_before_change`, `no_pointer_before_change`); the end-state scan `zero_keydown_values` (text fields holding a value no keydown reached) and `value_without_event` (a value no input / change event reported: set by script), with `prefilled_unchanged` and `carried_unchanged` / `reshown` kept apart. `rx` = channel (`live`, `form`, `beacon`). Never field values. `participant_extra['page_trace_dropped']` counts size-cap drops. Raw only: no flag is derived from it here. |
+| `page_watch` | blank · dict | The page watch (`page_watch` on, the lab): one snapshot per page LOAD (every page, the `before` pages included), key `app/Page#index` with the app's name IN THE URL (`Introduction/quiz#7`; `@n` for the n-th load of the same page). **Built AT EXPORT** (since 2026-12-07: /ExportWide, `/api/export_wide`, Download data; NOT in `participant.vars` during the study, so the REST API / admin vars do not show it; a session run on iteration 4 exports the copy it stored then). Derived from the streams: its input half (`path`, `clk`, `der`, `hb`, the pointer counts) from `input_log`, its window half (`win`, `focus`, `pres` intervals, `inj`) from `screen_log`; same keys and shapes as before (`seq` now counts the batches, not the old snapshots). Content: window and screen sizes and changes, focus departures, pointer presence and sampled path, clicks with hold times, hand-back timing (first input, idle gaps, submit), injected DOM nodes (browser extensions). Never key identities, field values or clipboard contents. `rx` says which channel brought it (`live`, `form` = the final snapshot on the page's own POST, `beacon`). Can be a few hundred kB per participant (in the export; `format_session_data.py` drops it as a large column). An entry over the old snapshot cap is left out, past the old total cap a stub; `participant_extra['page_watch_dropped']` exists only on sessions run before 2026-12-07 (export-time building keeps no counter). |
+| `page_trace` | blank · dict | The per-page trace (`page_trace` on, the lab): one blob per page LOAD, keyed like `page_watch`, on every page from the first to Results; **built AT EXPORT** like `page_watch` (never stored during the study since 2026-12-07); DERIVED from `input_log` (+ `screen_log` for `tab_hidden` / `window_blurred` / the blur entries of `event_log`), same keys as before: counts (mouse moves, clicks, scrolls, keydowns), `key_times` (ms since load), `paste_detected` / `copy_detected`, `max_input_jump` / `field_max_jump`, `tab_hidden`, `window_blurred`, `event_log`, and `fields` per input name (`keydowns`, `inputs`, `changes`, `set_without_keydown`, `pointer_before_change`, `no_pointer_before_change`); the end-state scan `zero_keydown_values` (text fields holding a value no keydown reached) and `value_without_event` (a value no input / change event reported: set by script), with `prefilled_unchanged` and `carried_unchanged` / `reshown` kept apart. `rx` = channel (`live`, `form`, `beacon`). Never field values. `participant_extra['page_trace_dropped']`: sessions before 2026-12-07 only. Raw only: no flag is derived from it here. |
 | `ai_notice_shown` | blank · `True` | A page rendered the AI notice (`ai_notice` on). |
 | `before.Player.ai_agree` | blank · `True` | The AI tick (`ai_notice_tick` on): the participant ticked "I will not use AI assistance ..." on the agreement page (or the ID page when no agreement page is shown). Required where shown, so a participant past that page has `True`; blank everywhere it was not shown. |
 | `bot_dotbi_variant` | blank · opaque id | `dotbi_retry` on: the DOT-BI variant of the last graded try (`dotbi_01` ... `dotbi_15`, never the answer). |

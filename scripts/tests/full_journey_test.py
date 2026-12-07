@@ -68,13 +68,17 @@ pages (record mode, over their live socket), the required AI tick on the
 agreement page, the DOT-BI retry, tab_record_only and the per-page trace: the
 journey carries each page's input-tracer stream on its POST, exactly as
 inputtrace.js's form channel does (Results, never submitted, by the tracer's
-beacon; iteration 4 replaced pagetrace.js), and asserts participant.page_trace
-(now DERIVED from that stream) holds an entry for EVERY page of the sequence,
-the `before` pages included. (This HTTP walk runs no
+beacon; iteration 4 replaced pagetrace.js), and asserts the EXPORT's
+page_trace (built at export from that stream since 2026-12-07; never stored
+in participant.vars) holds an entry for EVERY page of the sequence, the
+`before` pages included. (This HTTP walk runs no
 JavaScript, so it proves the server side of every page; that the script
 itself reports from every page in a real browser is
-scripts/tests/aidetection2_browser_check.py.) OFF asserts the reverse: no
-`before` page opens a live socket, no trace is stored; and the one module
+scripts/tests/aidetection2_browser_check.py.) OFF (the shipped Prolific
+profile) asserts the reverse: no `before` page opens a live socket, no trace
+is stored or exported; but the input tracer (on in both profiles since
+2026-12-07) is configured on EVERY page and its stream, riding each POST,
+reaches input_log for every page; and the one module
 ON BY DEFAULT, the hidden attestation, is present on the quiz and task Next
 buttons while they still read "Next".
 
@@ -277,6 +281,31 @@ def session_config(base, session_code):
     return r.json()['config']
 
 
+def exported_state(base, session_code, names):
+    """participant.<name> cells of the (one) participant's row in oTree's
+    wide export (/api/export_wide: what an analyst downloads; the devserver
+    asks no REST key). Dict cells (oTree writes the repr) parsed back."""
+    import ast
+    import csv
+    import io
+    r = requests.get(base + '/api/export_wide', params={'session_code': session_code})
+    r.raise_for_status()
+    rows = list(csv.reader(io.StringIO(r.content.decode('utf-8-sig'))))
+    if len(rows) < 2:
+        return {}
+    cell = dict(zip(rows[0], rows[1]))
+    out = {}
+    for n in names:
+        v = cell.get(f'participant.{n}', '')
+        if v[:1] in ('{', '['):
+            try:
+                v = ast.literal_eval(v)
+            except (ValueError, SyntaxError):
+                pass
+        out[n] = v
+    return out
+
+
 def participant_state(base, session_code, names):
     """Participant fields read back over the REST API (the authoritative record)."""
     r = requests.post(base + f'/api/get_session/{session_code}',
@@ -331,7 +360,10 @@ def journey(base, config, label, extra=None, dump_key=None):
     lab_visible_ai, lab_unarmed, lab_marker_modes = [], [], set()   # the lab rule
     focus_replies = marker_replies = None
     focus_trace_pages = []
-    recorders_on = AIDETECTION_ON or lab        # the lab profile runs page watch + trace
+    # the input tracer runs on every page in BOTH profiles (2026-12-07), so
+    # every walk carries each page's stream as inputtrace.js would
+    recorders_on = True
+    tracer_pages = []
     quiz_failed_once = False
     answers = {}
     for step in range(400):
@@ -352,6 +384,8 @@ def journey(base, config, label, extra=None, dump_key=None):
         if name in BEFORE_PAGES and 'id="otree-live"' in r.text:
             live_before.append(name)
         texts.append((name, visible_text(r.text)))
+        if 'INPUTTRACE' in js_vars_of(r.text):
+            tracer_pages.append(name)
         if lab:
             if any(v in r.text for v in VISIBLE_AI):
                 lab_visible_ai.append(name)
@@ -546,9 +580,11 @@ def journey(base, config, label, extra=None, dump_key=None):
               f'AI DETECTION ON: every `before` page opens its live socket '
               f'({live_before} of {before_met})')
         st_t = participant_state(base, session_code, ['page_trace', 'ai_notice_shown'])
-        stored = st_t.get('page_trace') or {}
+        check(not st_t.get('page_trace'),
+              'AI DETECTION ON: participant.vars holds no page_trace (built at export since 2026-12-07)')
+        stored = exported_state(base, session_code, ['page_trace']).get('page_trace') or {}
         check(trace_keys and all(k in stored for k in trace_keys),
-              f'AI DETECTION ON: participant.page_trace has an entry for every page of the '
+              f'AI DETECTION ON: the export\'s page_trace has an entry for every page of the '
               f'sequence, the `before` pages included (missing {[k for k in trace_keys if k not in stored]}'
               f' of {len(trace_keys)})')
         check(st_t.get('ai_notice_shown') is True, 'AI DETECTION ON: ai_notice_shown recorded')
@@ -558,8 +594,20 @@ def journey(base, config, label, extra=None, dump_key=None):
               f'(note on {ai_note_pages}, watcher on {ai_marker_pages})')
         check(not live_before,
               f'AI DETECTION OFF: no `before` page opens a live socket ({live_before})')
-        st_t = participant_state(base, session_code, ['page_trace'])
-        check(not st_t.get('page_trace'), 'AI DETECTION OFF: no page trace stored')
+        st_t = participant_state(base, session_code, ['page_trace', 'input_log'])
+        ex = exported_state(base, session_code, ['page_trace', 'page_watch'])
+        check(not st_t.get('page_trace') and ex.get('page_trace') == '' and ex.get('page_watch') == '',
+              'AI DETECTION OFF: no page trace stored or exported (page_trace / page_watch off)')
+        check(seen and tracer_pages == seen,
+              f'AI DETECTION OFF (the shipped Prolific profile): the input tracer is configured on '
+              f'EVERY page, welcome to the end ({len(tracer_pages)} of {len(seen)}; missing '
+              f'{[n for n in seen if n not in tracer_pages]})')
+        il = st_t.get('input_log') or {}
+        idx_met = {k.split('#')[1] for k in trace_keys}
+        idx_log = {k.split('#')[1].split('@')[0] for k in il}
+        check(idx_met and idx_met <= idx_log,
+              f'AI DETECTION OFF: its stream reached input_log for every page, the `before` pages by '
+              f'their POST (missing indexes {sorted(idx_met - idx_log)} of {len(idx_met)})')
     if lab:
         lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_before,
                    trace_keys, lab_visible_ai, lab_unarmed, lab_marker_modes, focus_replies,
@@ -634,13 +682,16 @@ def lab_checks(base, session_code, seen, ai_note_pages, ai_marker_pages, live_be
           and int(st.get('tab_monitor_focus_loss_count') or 0) == 0,
           f'{tag}: flag observed, nobody removed, the removal counter untouched '
           f'({st.get("tab_monitor_flag")}, {st.get("tab_monitor_where")})')
-    trace = st.get('page_trace') or {}
-    watch = st.get('page_watch') or {}
+    check(not st.get('page_trace') and not st.get('page_watch'),
+          f'{tag}: participant.vars holds no page_trace / page_watch (built at export since 2026-12-07)')
+    ex = exported_state(base, session_code, ['page_trace', 'page_watch'])
+    trace = ex.get('page_trace') or {}
+    watch = ex.get('page_watch') or {}
     check(trace_keys and all(k in trace for k in trace_keys),
-          f'{tag}: page_trace has an entry for every page incl. the `before` pages '
+          f'{tag}: the export\'s page_trace has an entry for every page incl. the `before` pages '
           f'(missing {[k for k in trace_keys if k not in trace]} of {len(trace_keys)})')
     check(trace_keys and all(k in watch for k in trace_keys),
-          f'{tag}: page_watch has an entry for every page incl. the `before` pages '
+          f'{tag}: the export\'s page_watch has an entry for every page incl. the `before` pages '
           f'(missing {[k for k in trace_keys if k not in watch]} of {len(trace_keys)})')
     check(st.get('ai_notice_shown') is True, f'{tag}: ai_notice_shown recorded')
     log = st.get('agent_marker_log') or []

@@ -1,32 +1,56 @@
 """THE INPUT TRACER, server half (AI detection iteration 4, 2026-12-07; the
-screen recorder spec `_ai/screen_recorder_spec.md`, "iteration B").
+screen recorder spec `_ai/screen_recorder_spec.md`, "iteration B"; iteration
+4b the same day: every page on both profiles, the summary columns, the old
+columns built at export, the one-release compatibility removed).
 
 ONE recorder for what the participant (or an agent) does INSIDE the page: the
 pointer path, clicks, keystroke times, value changes, paste / copy, hand-back
 timing. Browser half: `_static/aidetection/inputtrace.js`. It replaced three
-recorders, and their stored outputs are now DERIVED here from its one stream
-(pure functions below; scripts/tests/inputtrace_legacy_equivalence_test.py
-holds them equal to what the old scripts wrote):
+recorders, and their outputs are now DERIVED here from its one stream (pure
+functions below; scripts/tests/inputtrace_legacy_equivalence_test.py holds
+them equal to what the old scripts wrote):
 
-  page watch (pagewatch.js / pagewatch.py)      participant.page_watch
+  page watch (pagewatch.js / pagewatch.py)      the `page_watch` export column
       its input half (path, clk, der, hb) from this stream; its window half
       (win, focus, pres, inj) from the screen recorder's (screenrec.py)
-  page trace (pagetrace.js / pagetrace.py)      participant.page_trace
+  page trace (pagetrace.js / pagetrace.py)      the `page_trace` export column
   behaviour capture (telemetry_capture.js)      before.Player.telemetry_welcome,
       intro.Player.telemetry_quiz and their participant copies (the bot_*
       columns of scripts/format_session_data.py read these, unchanged)
+
+`page_watch` / `page_trace` are BUILT AT EXPORT (Julian, 7 Dec), never stored
+during the study: `install_export_derivation` wraps oTree's
+otree.export.get_rows_for_wide_csv, the one row source of /ExportWide,
+/api/export_wide (scripts/export_data.py, then format_session_data.py) and
+Download data (core/data_download.py). A participant row that already holds a
+stored copy (a session run on iteration 4) keeps it; otherwise the column is
+built from input_log + screen_log while the session's `page_watch` /
+`page_trace` key is on. telemetry_welcome / telemetry_quiz stay written at the
+page's POST (Player columns, read by the bot_* derivation).
 
 RECORD-ONLY: nothing here decides or shows anything, online or in the lab;
 recording never depends on arming. Never key identities, typed values or
 clipboard contents.
 
-WHERE IT RUNS (`scope`): every page while `input_tracer`, or one of the old
-keys `page_watch` / `page_trace`, is on (they are COMPAT ALIASES: each also
-asks for its derived field); only the welcome and the quiz page while just
-`telemetry_behaviour_capture` is on (the Prolific profile: the old capture's
-footprint, nothing more). Off everywhere else. A config that runs the tracer
-runs the screen recorder too (screenrec.active), since the window half of the
-derived fields lives there; both use the same page-load id and clock origin.
+WHERE IT RUNS (`scope`): every page while `input_tracer` (on in BOTH
+recruitment profiles since 2026-12-07, Julian: "input is tracked from start to
+finish"), or one of the old keys `page_watch` / `page_trace`, is on (they are
+COMPAT ALIASES: each also asks for its export column); only the welcome and
+the quiz page while just `telemetry_behaviour_capture` is on (a session frozen
+before `input_tracer`: its old footprint, never widened after the fact). Off
+everywhere else. A config that runs the tracer runs the screen recorder too
+(screenrec.runs_on), since the window half of the derived fields lives there;
+both use the same page-load id and clock origin. The `before` pages open a
+live socket for it only under the old keys (`before_socket`: the lab); on
+Prolific its stream rides the page's POST and the beacon, so Enter in a field
+keeps submitting.
+
+THE SUMMARY COLUMNS (`INPUT_COLUMNS`, refreshed on every stored batch, like
+the screen recorder's screen_*): input_paste_count, input_copy_count,
+input_value_no_pointer, input_value_no_event, input_teleports,
+input_reentry_jumps, input_click_no_approach, input_untrusted,
+input_fast_keys, and input_suspect ('' | 'suspect', a DRAFT rule for the
+owner: `input_columns`). Readings, never verdicts: nothing reads them live.
 
 THE STREAM (one record per page LOAD, keyed like screen_log; `t` = ms since
 the load, the screen recorder's origin)
@@ -62,14 +86,15 @@ POST (hooks.page_post), POST /inputtrace_beacon. Caps EV_MAX events per load,
 TOTAL_MAX characters per participant (participant_extra['input_log_dropped']).
 
 STORED: participant.input_log = {load key: {page, app, round, pi, load, rx, sq,
-ev}}, plus the derived fields above, written as the stream arrives.
+ev}}, the input_* summary columns, and telemetry_welcome / telemetry_quiz at
+those pages' POST. Nothing else: page_watch / page_trace are built at export.
 
-ONE RELEASE OF COMPATIBILITY: a page still open on the cached pagewatch.js /
-pagetrace.js / telemetry_capture.js keeps working: their live types
-('pagewatch', 'pagetrace'), hidden inputs (`pagewatch_final`,
-`pagetrace_final`, `telemetry_welcome`, `telemetry_quiz`) and beacon routes
-(/pagewatch_beacon, /pagetrace_beacon) are still stored as before (LEGACY
-section at the end).
+NO COMPATIBILITY LAYER (removed 2026-12-07, iteration 4b): the old live types
+'pagewatch' / 'pagetrace', the routes /pagewatch_beacon / /pagetrace_beacon
+and the posted hidden inputs pagewatch_final / pagetrace_final /
+telemetry_welcome / telemetry_quiz are no longer read. Only the CONFIG keys
+stay (aliases above), because frozen session configs and the prelaunch checks
+read them.
 
 NEVER RAISES into a page.
 """
@@ -92,9 +117,10 @@ VERSION = 1
 # the blob and the Player field it fills (before.welcome, intro.quiz)
 TELEMETRY_PAGES = {'welcome': 'telemetry_welcome', 'quiz': 'telemetry_quiz'}
 
-# the derived legacy fields (their old caps)
-PW_FIELD, PW_DROPPED = 'page_watch', 'page_watch_dropped'
-PT_FIELD, PT_DROPPED = 'page_trace', 'page_trace_dropped'
+# the export columns built from the stream (their old store's caps; the old
+# drop counters page_watch_dropped / page_trace_dropped are no longer written)
+PW_FIELD = 'page_watch'
+PT_FIELD = 'page_trace'
 SNAP_MAX = 200_000
 LEGACY_TOTAL_MAX = 2_500_000
 
@@ -130,8 +156,9 @@ def _read(participant):
 def scope(config):
     """'all' (every page: input_tracer, or the compat keys page_watch /
     page_trace), 'telemetry' (only the welcome and the quiz page: just
-    telemetry_behaviour_capture), or '' (off). Missing keys read as off.
-    Never raises."""
+    telemetry_behaviour_capture, i.e. a session frozen before input_tracer,
+    whose footprint is never widened after the fact), or '' (off). Missing
+    keys read as off. Never raises."""
     try:
         if _cfg(config, 'input_tracer') or _cfg(config, 'page_watch') or _cfg(config, 'page_trace'):
             return 'all'
@@ -152,11 +179,19 @@ def page_active(config, page_name):
 
 
 def before_socket(config):
-    """Does the tracer want the `before` pages' live socket? Only where it
-    runs on every page (the lab, AGENT_TEST); the Prolific welcome page
-    (telemetry only) keeps no socket: its stream rides the POST, so Enter in
-    a text field keeps submitting there."""
-    return scope(config) == 'all'
+    """Does the tracer want the `before` pages' live socket? Only under the
+    old keys page_watch / page_trace (the lab and AGENT_TEST, through
+    RECORD_ALL: their recorders always reported over it, and the lab accepts
+    that Enter in a text input no longer submits). `input_tracer` alone (the
+    Prolific profile since 2026-12-07) runs on the `before` pages WITHOUT a
+    socket: the stream rides the page's POST and the beacon, so the Prolific
+    `before` pages keep submitting on Enter, as they always did. The tracer
+    needs no live reply (record-only), so the socket only shortens how long a
+    batch waits. Never raises."""
+    try:
+        return bool(_cfg(config, 'page_watch') or _cfg(config, 'page_trace'))
+    except Exception:
+        return False
 
 
 def spec():
@@ -220,16 +255,16 @@ def store_beacon(body):
 
 
 def _after(player, participant, rec, new, rx, stale):
-    """Once new events are stored: refresh the derived legacy fields of this
-    load (page_watch / page_trace, while their keys are on)."""
+    """Once new events are stored: refresh the input_* summary columns
+    (page_watch / page_trace are no longer stored: built at export)."""
     try:
-        refresh_derived(participant, rec)
+        refresh_input_columns(participant)
     except Exception:
         pass
     return []
 
 
-# ---- the derived legacy fields, written as the stream arrives ----------------
+# ---- page_watch / page_trace, built at export --------------------------------
 
 def _find(log, load):
     for key, rec in (log or {}).items():
@@ -243,58 +278,110 @@ def _screen_record(participant, load):
     return _find(_read(participant).get(screenrec.FIELD) or {}, load)[1]
 
 
-def _store_derived(participant, field, dropped_key, key, snap):
-    """The old store's caps: one snapshot <= SNAP_MAX characters, the field <=
-    LEGACY_TOTAL_MAX (past it a page keeps a stub; drops counted)."""
-    from core import common
-    cur = dict(_read(participant).get(field) or {})
-    if json.dumps(snap, separators=(',', ':')) == json.dumps(cur.get(key), separators=(',', ':')):
-        return
-    if len(json.dumps(snap, separators=(',', ':'))) > SNAP_MAX:
-        common.extra_set(participant, dropped_key, int(common.extra_get(participant, dropped_key) or 0) + 1)
-        return
-    cur[key] = snap
-    if len(json.dumps(cur, separators=(',', ':'))) > LEGACY_TOTAL_MAX:
-        cur[key] = {'page': key, 'dropped': True, 'dur': snap.get('dur'), 't_epoch': snap.get('t_epoch')}
-        common.extra_set(participant, dropped_key, int(common.extra_get(participant, dropped_key) or 0) + 1)
-    setattr(participant, field, cur)
+EXPORT_FIELDS = (PW_FIELD, PT_FIELD)
 
 
-def refresh_derived(participant, rec):
-    """Rewrite page_watch[key] / page_trace[key] for this input record's load
-    from the two streams (only while `page_watch` / `page_trace` is on). The
-    key is the old scripts' (the URL's app name: 'Introduction/quiz#7', '@n'
-    per load), not input_log's ('intro/quiz#7')."""
-    config = participant.session.config
-    want_pw, want_pt = bool(_cfg(config, 'page_watch')), bool(_cfg(config, 'page_trace'))
-    if not (want_pw or want_pt) or not isinstance(rec, dict) or rec.get('dropped'):
-        return
-    key, rec = _find(_read(participant).get(FIELD) or {}, rec.get('load'))
-    if rec is None:
-        return
-    srec = _screen_record(participant, rec.get('load'))
-    sev = (srec or {}).get('ev') or []
-    page = _page_name(key, rec)
-    key = url_key(key)
-    if want_pt:
-        _store_derived(participant, PT_FIELD, PT_DROPPED, key,
-                       page_trace_entry(rec.get('ev') or [], sev, page, rec.get('rx'), rec.get('sq')))
-    if want_pw:
-        _store_derived(participant, PW_FIELD, PW_DROPPED, key,
-                       page_watch_entry(rec.get('ev') or [], sev, page, rec.get('rx'), rec.get('sq')))
+def build_export_field(field, input_log, screen_log):
+    """page_watch or page_trace of one participant, built from their two
+    streams (pure). The same entry per page load that iteration 4 wrote into
+    participant.vars as the batches arrived (refresh_derived, gone): key = the
+    old scripts' (the app's name in the URL, 'Introduction/quiz#7', '@n' per
+    load), one entry per input record not dropped, the window half from the
+    screen record of the same load; the old store's caps (an entry over
+    SNAP_MAX left out, past LEGACY_TOTAL_MAX a stub). None when there is no
+    input record (the column stays blank, as before)."""
+    make = page_watch_entry if field == PW_FIELD else page_trace_entry
+    out = {}
+    for key, rec in (input_log or {}).items():
+        if not isinstance(rec, dict) or rec.get('dropped'):
+            continue
+        srec = _find(screen_log or {}, rec.get('load'))[1]
+        snap = make(rec.get('ev') or [], (srec or {}).get('ev') or [], _page_name(key, rec),
+                    rec.get('rx'), rec.get('sq'))
+        if len(json.dumps(snap, separators=(',', ':'))) > SNAP_MAX:
+            continue
+        k = url_key(key)
+        out[k] = snap
+        if len(json.dumps(out, separators=(',', ':'))) > LEGACY_TOTAL_MAX:
+            out[k] = {'page': k, 'dropped': True, 'dur': snap.get('dur'), 't_epoch': snap.get('t_epoch')}
+    return out or None
 
 
-def on_screen_update(participant, srec):
-    """The screen recorder stored new events: the page watch's window half
-    for that load changed (screenrec._after calls this)."""
+def export_value(field, stored, input_log, screen_log, config):
+    """What the export shows in participant.<field> (page_watch /
+    page_trace): the STORED copy when the row has one (a session run on
+    iteration 4, which wrote them during the study), else built from the
+    streams while the session's key is on, else None (blank)."""
+    if isinstance(stored, dict) and stored:
+        return stored
+    if not _cfg(config, field):
+        return stored if stored not in ('', None) else None
+    if not isinstance(input_log, dict) or not input_log:
+        return None
+    return build_export_field(field, input_log, screen_log if isinstance(screen_log, dict) else {})
+
+
+def add_export_fields(rows):
+    """Fill participant.page_watch / participant.page_trace in oTree's wide
+    rows (header + one row per participant, already sanitised: None is '').
+    Rows are changed in place and returned. Any failure leaves the rows as
+    oTree made them (the export must never break)."""
     try:
-        if not isinstance(srec, dict) or not _cfg(participant.session.config, 'page_watch'):
-            return
-        key, rec = _find(_read(participant).get(FIELD) or {}, srec.get('load'))
-        if rec is not None:
-            refresh_derived(participant, rec)
+        if not rows or len(rows) < 2 or not rows[0]:
+            return rows
+        head = {name: i for i, name in enumerate(rows[0])}
+        want = [(f, head[f'participant.{f}']) for f in EXPORT_FIELDS if f'participant.{f}' in head]
+        i_in, i_sc = head.get(f'participant.{FIELD}'), head.get('participant.screen_log')
+        i_code = head.get('session.code')
+        if not want or i_in is None or i_code is None:
+            return rows
+        # the session's switches: from the row's own session.config.* columns
+        # (no extra query: Download data counts its SQL), else the Session row
+        i_cfg = {f: head.get(f'session.config.{f}') for f in EXPORT_FIELDS}
+        configs = {}
+        for row in rows[1:]:
+            try:
+                code = row[i_code]
+                if all(i is not None for i in i_cfg.values()):
+                    cfg = {f: row[i] for f, i in i_cfg.items()}
+                else:
+                    if code not in configs:
+                        from otree.models import Session
+                        configs[code] = dict(Session.objects_get(code=code).config or {})
+                    cfg = configs[code]
+                for field, idx in want:
+                    val = export_value(field, row[idx], row[i_in],
+                                       row[i_sc] if i_sc is not None else None, cfg)
+                    row[idx] = '' if val is None else val
+            except Exception:
+                continue
+        return rows
     except Exception:
-        pass
+        return rows
+
+
+def install_export_derivation():
+    """Wrap otree.export.get_rows_for_wide_csv ONCE, so every wide export
+    (/ExportWide, /api/export_wide, Download data, which reads the same
+    function) carries page_watch / page_trace built from the streams. Never
+    raises; returns 'installed', 'already' or 'failed'."""
+    try:
+        from otree import export
+        orig = export.get_rows_for_wide_csv
+        if getattr(orig, '_aidetection_export', False):
+            return 'already'
+
+        def get_rows_for_wide_csv(session_code):
+            return add_export_fields(orig(session_code))
+        get_rows_for_wide_csv._aidetection_export = True
+        get_rows_for_wide_csv.__wrapped__ = orig
+        get_rows_for_wide_csv.__doc__ = orig.__doc__
+        export.get_rows_for_wide_csv = get_rows_for_wide_csv
+        return 'installed'
+    except Exception as exc:                                   # noqa: BLE001
+        print(f'[aidetection] page_watch / page_trace export derivation NOT INSTALLED '
+              f'({type(exc).__name__}: {exc}); input_log / screen_log still export.', flush=True)
+        return 'failed'
 
 
 _URL_NAMES = {}
@@ -333,42 +420,23 @@ def _page_name(key, rec):
 
 # ---- the telemetry blob at the welcome / quiz POST ----------------------------
 
-_LEGACY_POSTED = {}
-
-
-def note_legacy_post(page):
-    """hooks.page_post: an OLD cached welcome / quiz page posts its blob in
-    the hidden input telemetry_welcome / telemetry_quiz (no longer a form
-    field). Kept for telemetry_for_page, one release."""
-    try:
-        post = getattr(page, '_form_data', None)
-        name = TELEMETRY_PAGES.get(type(page).__name__)
-        if post is None or not name:
-            return
-        raw = post.get(name)
-        if isinstance(raw, str) and raw.strip():
-            _LEGACY_POSTED[(page.participant.code, int(page._index_in_pages))] = raw[:POST_MAX]
-    except Exception:
-        pass
-
-
 def telemetry_for_page(player, page_name):
     """The behaviour-capture blob (telemetry_capture.js's exact JSON) of the
-    load of this page that submitted, from the stream; else the blob an old
-    cached page posted; else '' (no JavaScript: "not measured", as before).
-    Never raises."""
+    load of this page that submitted, from the stream; else '' (no
+    JavaScript, or no event arrived: "not measured", as before). A blob the
+    browser POSTs under the old hidden-input name is never read (the
+    one-release compatibility ended 2026-12-07). Never raises."""
     try:
         from aidetection import screenrec
         from core import livechannel
         part = player.participant
         idx = livechannel.current_index(player)
-        legacy = _LEGACY_POSTED.pop((part.code, idx), None)
         rec = screenrec.latest_load(part, idx, FIELD)
         if rec is not None and rec.get('ev'):
             srec = _screen_record(part, rec.get('load'))
             blob = telemetry_blob(rec['ev'], (srec or {}).get('ev') or [], page_name)
             return json.dumps(blob, separators=(',', ':'), ensure_ascii=False)
-        return legacy or ''
+        return ''
     except Exception:
         return ''
 
@@ -760,6 +828,121 @@ def page_watch_entry(ev, sev, page, rx=None, sq=None):
             'rx': via}
 
 
+# ---- the input_* summary columns (record-only readings, like screen_*) ------
+
+INPUT_COLUMNS = ('input_paste_count', 'input_copy_count', 'input_value_no_pointer',
+                 'input_value_no_event', 'input_teleports', 'input_reentry_jumps',
+                 'input_click_no_approach', 'input_untrusted', 'input_fast_keys', 'input_suspect')
+
+NEAR_MS = 300          # a value change with no pointer AND no key this close: no hand on it
+KEY_RELAY_MS = 100     # an untrusted click this soon after a trusted key: the template's
+                       # own keyboard shortcut (global.js Enter, instructions.js arrows)
+FAST_KEY_MS = 15       # two trusted keydowns closer than this: faster than a typist's rollover
+# THE DRAFT SUSPECT RULE (for the owner; record-only): one page load shows at
+# least SUSPECT_MIN_SIGNS of these distinct signs
+SIGN_UNTRUSTED = 1     # an untrusted click (not relayed from a key) or submit
+SIGN_NO_EVENT = 1      # a value set with no input / change event at all (script)
+SIGN_NO_POINTER = 3    # value changes (input / change events) with no pointer or key near
+SIGN_JUMPS = 2         # teleports + clicks without approach
+SIGN_FAST_KEYS = 10    # trusted keydown gaps under FAST_KEY_MS
+SUSPECT_MIN_SIGNS = 2
+
+
+def _load_input_summary(ev):
+    """The summary of ONE page load's stream (pure)."""
+    ev = _events(ev)
+    n = _counters(ev)
+    hn = n.get('hn') if isinstance(n.get('hn'), dict) else {}
+    keys = [e[0] for e in ev if e[1] == 'k' and len(e) > 3 and e[3]]
+    no_ptr = 0
+    for e in ev:
+        if e[1] in ('i', 'c') and len(e) >= 6:
+            pm, kd = e[4], e[5]
+            if (pm is None or pm > NEAR_MS) and (kd is None or kd > NEAR_MS):
+                no_ptr += 1
+    untrusted = 0
+    for e in ev:
+        if len(e) < 3 or not isinstance(e[2], dict):
+            continue
+        if e[1] == 'CC' and e[2].get('tr') is False:
+            if not any(0 <= e[0] - k <= KEY_RELAY_MS for k in keys):
+                untrusted += 1
+        elif e[1] == 'SB' and e[2].get('tr') == 0:      # 0 untrusted; None = unknown, not counted
+            untrusted += 1
+    ks = sorted(keys)
+    fast = sum(1 for a, b in zip(ks, ks[1:]) if b - a < FAST_KEY_MS)
+    return dict(paste=sum(1 for e in ev if e[1] == 'PA'), copy=sum(1 for e in ev if e[1] == 'CO'),
+                no_pointer=no_ptr, no_event=int(hn.get('v') or 0), teleports=int(n.get('tp') or 0),
+                reentry=int(n.get('rj') or 0), no_approach=int(n.get('na') or 0),
+                untrusted=untrusted, fast=fast)
+
+
+def _signs(s):
+    return sum((s['untrusted'] >= SIGN_UNTRUSTED, s['no_event'] >= SIGN_NO_EVENT,
+                s['no_pointer'] >= SIGN_NO_POINTER,
+                s['teleports'] + s['no_approach'] >= SIGN_JUMPS,
+                s['fast'] >= SIGN_FAST_KEYS))
+
+
+def input_columns(log):
+    """The record-only summary columns from a whole input_log (pure), summed
+    over every page load:
+      input_paste_count        paste events (never the contents)
+      input_copy_count         copy events
+      input_value_no_pointer   value changes reported by an input / change
+                               event with no pointer and no key within
+                               NEAR_MS before (autofill, a password manager,
+                               a script that fires events, an agent's fill)
+      input_value_no_event     values that changed with NO event at all,
+                               found by the tracer's poll (set by a script)
+      input_teleports          pointer jumps > 300 px with no path between
+                               (on a move, or at a press)
+      input_reentry_jumps      the same jump right after the pointer left the
+                               page or the window lost focus (usually human)
+      input_click_no_approach  presses with no approach path (at most one
+                               move in the 300 ms before, that move > 100 px)
+      input_untrusted          untrusted clicks (isTrusted false; one within
+                               KEY_RELAY_MS after a trusted key is the
+                               template's own keyboard shortcut and is left
+                               out) and untrusted submits
+      input_fast_keys          trusted keydowns closer than FAST_KEY_MS to the
+                               one before
+      input_suspect            'suspect' when ONE page load shows at least
+                               SUSPECT_MIN_SIGNS of: an untrusted click or
+                               submit; a value set with no event; >= 3 value
+                               changes with no pointer or key near; >= 2
+                               teleports + clicks without approach; >= 10 fast
+                               keydown gaps. Else ''. A DRAFT rule for the
+                               owner (no human base rate yet): a reading,
+                               never a verdict; nothing reads it live.
+    A load whose record was dropped by the caps counts nothing."""
+    tot = dict(paste=0, copy=0, no_pointer=0, no_event=0, teleports=0, reentry=0,
+               no_approach=0, untrusted=0, fast=0)
+    suspect = False
+    for rec in (log or {}).values():
+        if not isinstance(rec, dict) or rec.get('dropped'):
+            continue
+        s = _load_input_summary(rec.get('ev') or [])
+        for k in tot:
+            tot[k] += s[k]
+        if _signs(s) >= SUSPECT_MIN_SIGNS:
+            suspect = True
+    return dict(input_paste_count=tot['paste'], input_copy_count=tot['copy'],
+                input_value_no_pointer=tot['no_pointer'], input_value_no_event=tot['no_event'],
+                input_teleports=tot['teleports'], input_reentry_jumps=tot['reentry'],
+                input_click_no_approach=tot['no_approach'], input_untrusted=tot['untrusted'],
+                input_fast_keys=tot['fast'], input_suspect='suspect' if suspect else '')
+
+
+def refresh_input_columns(participant):
+    """Recompute the summary columns from input_log; writes only changed
+    values (screenrec.refresh_reader_columns' pattern)."""
+    v = _read(participant)
+    for name, value in input_columns(v.get(FIELD) or {}).items():
+        if v.get(name) != value:
+            setattr(participant, name, value)
+
+
 # ---- routes -------------------------------------------------------------------
 
 def _build_routes():
@@ -773,179 +956,25 @@ def _build_routes():
             pass
         return Response(status_code=204)
 
-    async def legacy_pw(request):
-        try:
-            legacy_store_beacon(await request.body(), 'snap', PW_FIELD, PW_DROPPED, 'page_watch')
-        except Exception:
-            pass
-        return Response(status_code=204)
-
-    async def legacy_pt(request):
-        try:
-            legacy_store_beacon(await request.body(), 'trace', PT_FIELD, PT_DROPPED, 'page_trace')
-        except Exception:
-            pass
-        return Response(status_code=204)
-
-    return [Route(BEACON_PATH, beacon_endpoint, name=BEACON_ROUTE_NAME, methods=['POST']),
-            Route('/pagewatch_beacon', legacy_pw, name='AIDetectionPageWatchBeacon', methods=['POST']),
-            Route('/pagetrace_beacon', legacy_pt, name='AIDetectionPageTraceBeacon', methods=['POST'])]
+    return [Route(BEACON_PATH, beacon_endpoint, name=BEACON_ROUTE_NAME, methods=['POST'])]
 
 
 def install_beacon_route_or_note():
-    """POST /inputtrace_beacon (and, one release, the two old beacon routes)
-    through core/otree_routes.py. Never raises: without it the live and form
-    channels still work."""
+    """POST /inputtrace_beacon through core/otree_routes.py. Never raises:
+    without it the live and form channels still work."""
     try:
         from core import otree_routes
-        return otree_routes.install((BEACON_ROUTE_NAME, 'AIDetectionPageWatchBeacon',
-                                     'AIDetectionPageTraceBeacon'),
-                                    _build_routes, 'aidetection.inputtrace')
+        return otree_routes.install((BEACON_ROUTE_NAME,), _build_routes, 'aidetection.inputtrace')
     except Exception as exc:                                   # noqa: BLE001
         print(f'[aidetection] {BEACON_PATH} NOT INSTALLED ({type(exc).__name__}: {exc}); '
               f'the live and form channels still work.', flush=True)
         return 'failed'
 
 
-# ---- LEGACY: pages still open on the old scripts (one release) ---------------
-# The old page watch / page trace sent whole snapshots ('pagewatch' / 'pagetrace'
-# live messages, the hidden inputs pagewatch_final / pagetrace_final, the
-# /pagewatch_beacon / /pagetrace_beacon routes). Stored as they were: the
-# latest snapshot per page load by (dur, seq), keyed 'app/Page#index' ('@n'
-# per load by t_epoch). Delete with the next release.
-
-LEGACY_MAX_LOADS = 10
-
-
-def _legacy_order(snap):
-    def num(v):
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return 0.0
-    return (num(snap.get('dur')), num(snap.get('seq')))
-
-
-def _legacy_key(cur, base, t_epoch):
-    for i in range(1, LEGACY_MAX_LOADS + 1):
-        key = base if i == 1 else f'{base}@{i}'
-        old = cur.get(key)
-        if not isinstance(old, dict):
-            return key
-        if t_epoch is None or old.get('t_epoch') in (None, t_epoch):
-            return key
-    return f'{base}@{LEGACY_MAX_LOADS}'
-
-
-def legacy_store_snapshot(participant, snap, rx, field, dropped_key):
-    try:
-        from core import common
-        if not isinstance(snap, dict) or not isinstance(snap.get('page', ''), str):
-            return False
-        snap = dict(snap)
-        snap['rx'] = str(rx)[:8]
-        if len(json.dumps(snap, separators=(',', ':'))) > SNAP_MAX:
-            common.extra_set(participant, dropped_key, int(common.extra_get(participant, dropped_key) or 0) + 1)
-            return False
-        cur = dict(participant.vars.get(field) or {})
-        key = _legacy_key(cur, str(snap.get('page') or 'unknown')[:80], snap.get('t_epoch'))
-        old = cur.get(key)
-        if (isinstance(old, dict) and not old.get('dropped') and old.get('t_epoch') == snap.get('t_epoch')
-                and _legacy_order(old) > _legacy_order(snap)):
-            return False
-        cur[key] = snap
-        if len(json.dumps(cur, separators=(',', ':'))) > LEGACY_TOTAL_MAX:
-            cur[key] = {'page': key, 'dropped': True, 'dur': snap.get('dur'), 't_epoch': snap.get('t_epoch')}
-            common.extra_set(participant, dropped_key, int(common.extra_get(participant, dropped_key) or 0) + 1)
-        setattr(participant, field, cur)
-        return True
-    except Exception:
-        return False
-
-
-def _legacy_on(config, key):
-    try:
-        return bool(_cfg(config, key))
-    except Exception:
-        return False
-
-
-def legacy_live_pagewatch(player, data):
-    try:
-        if _legacy_on(player.session.config, 'page_watch'):
-            legacy_store_snapshot(player.participant, data.get('snap'), 'live', PW_FIELD, PW_DROPPED)
-    except Exception:
-        pass
-    return None
-
-
-def legacy_live_pagetrace(player, data):
-    try:
-        if _legacy_on(player.session.config, 'page_trace'):
-            legacy_store_snapshot(player.participant, data.get('trace'), 'live', PT_FIELD, PT_DROPPED)
-    except Exception:
-        pass
-    return None
-
-
-def legacy_store_post(page):
-    """The old hidden inputs pagewatch_final / pagetrace_final, and the old
-    telemetry hidden inputs (note_legacy_post). Only a snapshot of THIS page."""
-    note_legacy_post(page)
-    post = getattr(page, '_form_data', None)
-    if post is None:
-        return
-    for form_field, field, dropped, key in (('pagewatch_final', PW_FIELD, PW_DROPPED, 'page_watch'),
-                                            ('pagetrace_final', PT_FIELD, PT_DROPPED, 'page_trace')):
-        try:
-            vals = post.getlist(form_field) if hasattr(post, 'getlist') else [post.get(form_field)]
-            raw = max((v for v in vals if isinstance(v, str) and v), key=len, default='')
-            if not raw or len(raw) > SNAP_MAX or not _legacy_on(page.session.config, key):
-                continue
-            snap = json.loads(raw)
-            if isinstance(snap, dict) and str(snap.get('page') or '').endswith(f'#{int(page._index_in_pages)}'):
-                legacy_store_snapshot(page.participant, snap, 'form', field, dropped)
-        except Exception:
-            continue
-
-
-def legacy_store_beacon(body, snap_key, field, dropped_key, switch):
-    try:
-        if isinstance(body, (bytes, bytearray)):
-            if len(body) > 256_000:
-                return False
-            body = body.decode('utf-8', 'replace')
-        if not isinstance(body, str) or len(body) > 256_000:
-            return False
-        data = json.loads(body)
-        if not isinstance(data, dict):
-            return False
-        pc, snap = data.get('pc'), data.get(snap_key)
-        if not isinstance(pc, str) or not pc or len(pc) > 40 or not isinstance(snap, dict):
-            return False
-        try:
-            idx = int(str(snap.get('page') or '').rsplit('#', 1)[1])
-        except (IndexError, ValueError):
-            return False
-        from otree.models import Participant
-        part = Participant.objects_get(code=pc)
-        if not _legacy_on(part.session.config, switch) or idx > int(part._index_in_pages or 0):
-            return False
-        return legacy_store_snapshot(part, snap, 'beacon', field, dropped_key)
-    except Exception:
-        try:
-            from otree.database import db
-            db.rollback()
-        except Exception:
-            pass
-        return False
-
-
 def _register():
     from core import livechannel
     livechannel.register(MSG_TYPE, live)
-    livechannel.register('pagewatch', legacy_live_pagewatch)
-    livechannel.register('pagetrace', legacy_live_pagetrace)
+    install_export_derivation()
 
 
 _register()

@@ -48,7 +48,7 @@ from aidetection2_browser_check import (ADD_CLAUDE, DESKTOP_UA, FILL, SUBMIT, wa
                                         where)
 from main_contract import task_page_submits  # noqa: E402
 from quiz_answers import CORRECT  # noqa: E402
-from screen_lock_test import (IBAN, REST_KEY, Server, _failures, api_session, check,  # noqa: E402
+from screen_lock_test import (exported_participant, IBAN, REST_KEY, Server, _failures, api_session, check,  # noqa: E402
                               participant_codes, participant_vars, section)
 
 LAB_PAGES_START = ['startpage', 'welcome', 'instructing']
@@ -176,10 +176,13 @@ def test_lab_journey(browser, server):
     v = pvars(server, sess, code, ['page_trace', 'page_watch', 'exit_code', 'agent_marker_log',
                                     'tab_observed_count', 'ai_notice_shown'])
     keys = [f'{a}/{n}#{i}' for a, n, i in met]
-    pt, pw = v.get('page_trace') or {}, v.get('page_watch') or {}
-    check(all(k in pt for k in keys), f'1 page_trace has an entry for every page met '
+    check(not v.get('page_trace') and not v.get('page_watch'),
+          '1 participant.vars never holds page_trace / page_watch (built at export since 2026-12-07)')
+    ex = exported_participant(server, sess, code, ['page_trace', 'page_watch'])
+    pt, pw = ex.get('page_trace') or {}, ex.get('page_watch') or {}
+    check(all(k in pt for k in keys), f'1 the export\'s page_trace has an entry for every page met '
           f'(missing {[k for k in keys if k not in pt]})')
-    check(all(k in pw for k in keys), f'1 page_watch has an entry for every page met '
+    check(all(k in pw for k in keys), f'1 the export\'s page_watch has an entry for every page met '
           f'(missing {[k for k in keys if k not in pw]})')
     check(not v.get('agent_marker_log'), '1 the AI-panel marker log is empty (no assistant)')
     check(v.get('ai_notice_shown') is True, '1 ai_notice_shown recorded')

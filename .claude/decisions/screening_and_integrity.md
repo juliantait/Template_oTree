@@ -6,6 +6,93 @@ Part of the template's decision log; how to read and write an entry is in
 
 ---
 
+## The input tracer on every page in both profiles; page_watch / page_trace built at export; input_* columns; compatibility removed — 2026-12-07 (iteration 4b)
+
+Julian's decisions on the iteration 4 report (`_ai/inputtrace_report.md`;
+this iteration's report `_ai/inputtrace2_report.md`, both untracked), each
+binding. They supersede four bullets of the entry below (marked there).
+
+1. **Input is tracked from start to finish, on both profiles.**
+   `input_tracer=True` in `RECRUITMENT_PROFILES['prolific']` (the lab has it
+   through `LAB_RECORD`): every page from welcome to the end, the `before`
+   pages included, record-only and invisible. *Kept:* the Prolific `before`
+   pages open NO live socket for it (`inputtrace.before_socket` is true only
+   under the old `page_watch` / `page_trace` keys, i.e. the lab): the stream
+   rides the page's POST and the beacon, so Enter in the ID field keeps
+   submitting, as it always did on Prolific. *Rejected:* opening the socket
+   whenever `input_tracer` is on (iteration 4's rule): it would change a
+   Prolific participant's Enter key for a record-only recorder that needs no
+   live reply. *Kept too:* `telemetry_behaviour_capture` ALONE still means
+   welcome + quiz only, because that is a session frozen before
+   `input_tracer` existed; its footprint is never widened after the fact.
+2. **The one-release compatibility is gone**: the live types `pagewatch` /
+   `pagetrace`, `/pagewatch_beacon` / `/pagetrace_beacon`, the posted hidden
+   inputs `pagewatch_final` / `pagetrace_final` / `telemetry_welcome` /
+   `telemetry_quiz` (`legacy_store_post`, `note_legacy_post`). The CONFIG
+   keys `page_watch`, `page_trace`, `telemetry_behaviour_capture` stay as
+   aliases: frozen session configs and the prelaunch checks read them. Do not
+   "finish the clean-up" by deleting them. (`inputtrace.js` keeps
+   `pagewatch_final` / `pagetrace_final` in its own skip list: the equivalence
+   harness runs the frozen old scripts beside it, which still create those
+   inputs; removing them would make the tracer count them as fields there.)
+3. **The `form.submit()` difference is a FIX, not a regression**: the old
+   behaviour capture posted its last 2-second snapshot when a page was
+   submitted by `form.submit()` (no submit event); the derived blob ends at
+   the real submit. No emulation of the old staleness. *Rejected:* replaying
+   the 2 s timer to stay byte-equal on that path.
+4. **Names approved**: `input_tracer` (config), `input_log` (field).
+5. **`input_*` summary columns, like `screen_*`** (participant fields,
+   `inputtrace.input_columns`, refreshed on every stored batch, record-only):
+   paste / copy counts, value changes with no pointer or key near, values set
+   with no event, teleports, re-entry jumps, clicks without approach,
+   untrusted clicks / submits (a click within 100 ms after a trusted key is
+   the template's own keyboard shortcut and is left out: global.js clicks
+   the Next button on Enter, instructions.js on the arrow keys, both
+   untrusted), fast keydown gaps, and `input_suspect`, a DRAFT rule for the
+   owner: two of five signs on ONE page load. Two signs, one load, because
+   each sign alone has a human source (autofill, a re-entering pointer, key
+   rollover); the thresholds await the lab's base rate. Nothing reads them
+   live; nothing is armed or shown.
+6. **page_watch / page_trace are no longer stored during the study; they are
+   BUILT AT EXPORT** (added to this iteration's scope by Julian; supersedes
+   "derived fields are materialised" below and the open question about it).
+   `inputtrace.install_export_derivation` wraps
+   `otree.export.get_rows_for_wide_csv` once at import: the single row
+   source of /ExportWide, `/api/export_wide` (so `scripts/export_data.py`
+   and `format_session_data.py`) and Download data. Same keys and shapes;
+   a row that already holds a STORED copy (a session run on iteration 4)
+   exports it unchanged; a session with the key off exports them blank. The
+   participant fields stay declared (old rows, the export column). The
+   switches are read from the row's own `session.config.*` columns, so
+   Download data's SQL count does not change. *Rejected:* building them in
+   `format_session_data.py` from the CSV (a second implementation, and it
+   drops them as large columns anyway); patching only Download data (the
+   raw /ExportWide would lose them). *Cost:* the export of a lab session
+   does the derivation work (one pass per participant), and the old drop
+   counters `page_watch_dropped` / `page_trace_dropped` are no longer
+   written (the caps still apply: an over-cap entry is left out, past the
+   total a stub, as before). The wrapper is a monkeypatch of oTree: a new
+   oTree that renames the function makes the install print a NOT INSTALLED
+   line and the columns export blank, while Download data's own drift check
+   (`_checked_export`) still fails loudly on the rename.
+
+**Enforced:** `scripts/tests/inputtrace_export_test.py` (a real lab
+participant recorded on 5a4b66f by `inputtrace_export_fixture_record.py`,
+fixture `inputtrace_export_fixture.json`: built == stored byte for byte; the
+wide rows, Download data's SENSITIVE table and the export CSV carry it; a
+stored copy wins; keys off = blank; live batches never store the copies),
+`inputtrace_stream_test.py` (B2 the shipped Prolific profile: the tracer on
+every page to Results, the `before` pages without a socket; C the old hidden
+input ignored; G the old types and routes gone; H the input_* columns and the
+draft rule), `inputtrace_browser_check.py` (lab: the export has every page,
+vars has none, a person is not suspect; Prolific: every page, no socket on the
+`before` pages), `full_journey_test.py` (OFF: the tracer on every page and its
+stream in input_log for every page; ON / LAB: page_trace / page_watch read
+from /api/export_wide), `aidetection*_test.py`, `bot_detection_test.py` (the
+lab's telemetry derived from posted streams).
+
+---
+
 ## The input tracer: one recorder for input, the old input columns derived from its stream — 2026-12-07
 
 AI detection iteration 4 (the screen recorder spec's "iteration B",
@@ -47,7 +134,8 @@ Julian's decisions (7 Dec), each binding:
 
 Further decisions made while building (say so if wrong):
 
-- **Prolific's footprint does not grow.** With only
+- **Prolific's footprint does not grow.** (SUPERSEDED the same day by
+  iteration 4b, entry above: the tracer runs on every Prolific page.) With only
   `telemetry_behaviour_capture` (the Prolific profile) the tracer runs on the
   welcome and the quiz page, as the old capture did, never on every page; the
   welcome page keeps no live socket (its stream rides the POST, Enter in a
@@ -61,18 +149,20 @@ Further decisions made while building (say so if wrong):
   that submitted, cut at its exit event; it is no longer a form field, so
   nothing the browser posts under that name is taken as the blob, except
   from an old cached page, one release, when no stream came.
-- **Derived fields are materialised in `participant.vars`** as the streams
+- **Derived fields are materialised in `participant.vars`** (SUPERSEDED by
+  4b: `page_watch` / `page_trace` are built at export) as the streams
   arrive (`page_watch` / `page_trace` only while their keys are on), not
   computed at export, so oTree's own export and Download data show them
   unchanged. Cost: the lab stores the stream and its derivations (an open
   question for Julian: retire the materialised copies later).
-- **One release of compatibility** for pages still open on the old scripts:
+- **One release of compatibility** (REMOVED in 4b) for pages still open on the old scripts:
   the live types `pagewatch` / `pagetrace`, the hidden inputs
   `pagewatch_final` / `pagetrace_final` / `telemetry_*`, the two old beacon
   routes.
 - **Known differences** (the rest equal): `seq` counts batches; a page
   submitted by `form.submit()` (no submit event) used to post the capture's
-  last 2-second snapshot, the derived blob ends at the actual submit; past
+  last 2-second snapshot, the derived blob ends at the actual submit (4b:
+  confirmed as a fix); past
   2000 hand-back / input events on one page the per-field counts stop.
 
 **Enforced:** `scripts/tests/inputtrace_legacy_equivalence_test.py` (the old

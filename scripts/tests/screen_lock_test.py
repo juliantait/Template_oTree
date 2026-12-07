@@ -186,6 +186,35 @@ def participant_vars(server, code, names):
     return {p['code']: p for p in r.json()['participants']}
 
 
+def exported_participant(server, session_code, participant_code, names):
+    """{name: value} of one participant's row in oTree's wide export
+    (/api/export_wide, what an analyst downloads), for the participant.<name>
+    columns. A dict / list cell (oTree writes its Python repr) is parsed back;
+    '' stays ''. Since 2026-12-07 page_watch / page_trace exist ONLY here
+    (built at export, aidetection/inputtrace.py), not in participant.vars."""
+    import ast
+    r = requests.get(f'{server.base}/api/export_wide', params={'session_code': session_code},
+                     headers={'otree-rest-key': REST_KEY}, timeout=120)
+    r.raise_for_status()
+    rows = list(csv.reader(io.StringIO(r.content.decode('utf-8-sig'))))
+    head = rows[0]
+    for row in rows[1:]:
+        cell = dict(zip(head, row))
+        if cell.get('participant.code') != participant_code:
+            continue
+        out = {}
+        for n in names:
+            v = cell.get(f'participant.{n}', '')
+            if v[:1] in ('{', '['):
+                try:
+                    v = ast.literal_eval(v)
+                except (ValueError, SyntaxError):
+                    pass
+            out[n] = v
+        return out
+    return {}
+
+
 # Runs before any page script, so it sees the outcome AFTER the page's own document
 # listeners: an event at window has already been through document.
 RECORDER = """

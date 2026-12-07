@@ -10,13 +10,16 @@ _static/aidetection/inputtrace.js, AI detection iteration 4, 2026-12-07).
     the page trace, every page watch section. (The in-process
     inputtrace_legacy_equivalence_test.py replays a recorded copy of this.)
   2 THE LAB, real prodserver, real Chromium, real input: the tracer on every
-    page with its live socket (batches acknowledged); input_log, page_watch
-    and page_trace hold an entry for every page met; the quiz's real clicks,
-    path and keys reach page_watch and telemetry_quiz; nothing visible; no
+    page with its live socket (batches acknowledged); input_log holds an
+    entry for every page met, and so do page_watch and page_trace IN THE
+    EXPORT (/api/export_wide; never stored in participant.vars since
+    2026-12-07); the quiz's real clicks, path and keys reach page_watch and
+    telemetry_quiz; a person is not input_suspect; nothing visible; no
     foreign node noted on the template's own pages.
-  3 PROLIFIC (the behaviour capture only): the tracer on welcome and the quiz
-    only, welcome without a socket (its stream rides the POST);
-    telemetry_welcome / telemetry_quiz derived; no page_watch / page_trace.
+  3 PROLIFIC (the shipped profile, input_tracer on since 2026-12-07): the
+    tracer on EVERY page met, the `before` pages without a socket (their
+    stream rides the POST); input_log has every page; telemetry_welcome /
+    telemetry_quiz derived; no page_watch / page_trace (their keys are off).
   4 NO JAVASCRIPT: welcome submits, telemetry_welcome stays blank.
 
 Run (needs Playwright, requests and oTree):
@@ -40,7 +43,7 @@ from inputtrace_harness import events, run_scenarios  # noqa: E402
 from inputtrace_legacy_equivalence_test import diff  # noqa: E402
 from quiz_answers import CORRECT  # noqa: E402
 from screen_lock_test import (Server, _failures, api_session, check as _check,  # noqa: E402
-                              participant_codes, participant_vars, section)
+                              exported_participant, participant_codes, participant_vars, section)
 
 sys.path.insert(0, os.path.dirname(_TESTS_DIR))
 import format_session_data as fsd  # noqa: E402
@@ -153,15 +156,22 @@ def test_lab(browser, server):
           f'2 instructing: the live socket acknowledged every batch ({acked})')
     time.sleep(2.5)
     v = pvars(server, sess, code, ['input_log', 'page_watch', 'page_trace', 'telemetry_quiz',
-                                    'telemetry_welcome', 'screen_log'])
+                                    'telemetry_welcome', 'screen_log', 'input_suspect',
+                                    'input_teleports', 'input_untrusted'])
+    check(v.get('input_log') and not v.get('page_watch') and not v.get('page_trace'),
+          '2 participant.vars holds the stream, never page_watch / page_trace')
+    check(v.get('input_suspect') == '' and v.get('input_untrusted') == 0,
+          f'2 a person (real Chromium input) is not input_suspect, no untrusted click '
+          f'({ {k: v.get(k) for k in ("input_suspect", "input_untrusted", "input_teleports")} })')
+    ex = exported_participant(server, sess, code, ['page_watch', 'page_trace'])
     # the old scripts' keys: the app name in the URL ('Introduction/quiz#7');
     # input_log's: the app ('intro/quiz#7')
     keys = [f'{a}/{n}#{i}' for a, n, i in met[:-1]]
-    il, pw, pt = v.get('input_log') or {}, v.get('page_watch') or {}, v.get('page_trace') or {}
+    il, pw, pt = v.get('input_log') or {}, ex.get('page_watch') or {}, ex.get('page_trace') or {}
     il_urls = sorted(it.url_key(k) for k in il)
     check(all(k in il_urls for k in keys) and all(k in pw for k in keys) and all(k in pt for k in keys),
-          f'2 input_log, page_watch, page_trace: an entry for every page met, page_watch / page_trace '
-          f'under the old URL keys ({keys}; {sorted(il)}; {sorted(pw)})')
+          f'2 input_log, and page_watch / page_trace IN THE EXPORT: an entry for every page met, '
+          f'the export\'s under the old URL keys ({keys}; {sorted(il)}; {sorted(pw)})')
     qk = [k for k in keys if '/quiz#' in k][0]
     q = pw.get(qk) or {}
     downs = [c for c in (q.get('clk') or {}).get('e', []) if c.get('k') == 'd']
@@ -183,7 +193,7 @@ def test_lab(browser, server):
 
 
 def test_prolific(browser, server):
-    section('3. Prolific: the behaviour capture only (welcome + quiz), welcome without a socket')
+    section('3. Prolific (the shipped profile): the tracer on every page, `before` pages without a socket')
     sess = api_session(server, 'prolific', 1, bot_detection=False)
     code = participant_codes(server, sess)[0]
     page = browser.new_page(user_agent=DESKTOP_UA, viewport={'width': 1280, 'height': 800})
@@ -194,18 +204,22 @@ def test_prolific(browser, server):
     check(where(page)[1] == 'welcome' and page.evaluate('() => !!window.__inputtrace')
           and page.evaluate("() => typeof window.liveSend !== 'function'"),
           '3 welcome runs the tracer with no live socket')
-    seen = {}
+    seen, sockets = {}, {}
 
     def on_page(name):
         seen[name] = page.evaluate('() => !!window.__inputtrace')
+        sockets[name] = page.evaluate("() => typeof window.liveSend === 'function'")
         if name == 'quiz':
             real_quiz(page)
             return True
         return False
     met = walk(page, 'GameStart', on_page)
     names = [n for _, n, _ in met]
-    check(seen.get('quiz') and not any(seen.get(n) for n in ('ConfirmProlificID', 'TabMonitorAgree', 'instructing')),
-          f'3 the tracer runs on the quiz and not between ({seen})')
+    check(all(seen.get(n) for n in names if n != 'GameStart') and len(seen) >= 4,
+          f'3 the tracer runs on every page met ({seen})')
+    check(not sockets.get('ConfirmProlificID') and not sockets.get('TabMonitorAgree')
+          and 'ConfirmProlificID' in sockets and sockets.get('instructing'),
+          f'3 the `before` pages run it without a live socket; the monitored pages have theirs ({sockets})')
     v = pvars(server, sess, code, ['input_log', 'page_watch', 'page_trace', 'telemetry_quiz', 'telemetry_welcome'])
     tw = json.loads(v.get('telemetry_welcome') or '{}')
     tq = json.loads(v.get('telemetry_quiz') or '{}')
@@ -213,9 +227,16 @@ def test_prolific(browser, server):
           f'3 telemetry_welcome derived from the stream that rode the POST ({tw.get("mouse_move_count")} moves)')
     check(tq.get('page') == 'quiz' and tq.get('click_count', 0) >= len(CORRECT), '3 telemetry_quiz derived')
     il = v.get('input_log') or {}
-    check(sorted(k.split('#')[0] for k in il) == ['before/welcome', 'intro/quiz'],
-          f'3 input_log: the welcome and the quiz only ({sorted(il)}; walk {names})')
-    check(not v.get('page_watch') and not v.get('page_trace'), '3 no page_watch / page_trace (their keys are off)')
+    # met carries the app's URL name ('Introduction'); input_log the app ('intro'):
+    # compare page#index
+    want = {f'{n}#{i}' for _, n, i in met[:-1]}
+    check(want <= {k.split('/', 1)[-1].split('@')[0] for k in il}
+          and any(w.startswith('ConfirmProlificID#') for w in want),
+          f'3 input_log: every page met, the `before` pages included ({sorted(il)}; walk {names})')
+    ex = exported_participant(server, sess, code, ['page_watch', 'page_trace', 'input_log'])
+    check(not v.get('page_watch') and not v.get('page_trace') and ex.get('input_log')
+          and ex.get('page_watch') == '' and ex.get('page_trace') == '',
+          '3 no page_watch / page_trace, stored or exported (their keys are off); the stream exports')
     check(not errors, f'3 no page errors ({errors[:3]})')
     page.close()
 

@@ -121,12 +121,11 @@ def test_off(client):
     for page, html in seen:
         check('otree-live' not in html and 'id="liveform"' not in html,
               f'OFF: {page} opens no live socket')
-        # the input tracer (iteration 4) is the template's behaviour capture
-        # on welcome (telemetry_behaviour_capture, Prolific profile): there
-        # and nowhere else on this walk
-        check((('aidetection/inputtrace.js' in html) == (page == 'welcome'))
-              and 'name="ai_agree"' not in html,
-              f'OFF: {page} carries no trace script (but the behaviour capture on welcome) and no tick')
+        # the input tracer runs on EVERY page of the shipped Prolific profile
+        # (input_tracer, 2026-12-07; record-only, invisible), the `before`
+        # pages included, without a live socket (checked just above)
+        check('aidetection/inputtrace.js' in html and 'name="ai_agree"' not in html,
+              f'OFF: {page} carries the input tracer (the profile\'s, every page) and no tick')
     welcome = dict(seen)['welcome']
     check('honeypot_welcome' in welcome, 'the welcome decoy follows bot_detection (placed)')
     html = resp.text
@@ -253,58 +252,80 @@ def test_tick(client):
           "allow mode keeps the plain line, no tick")
 
 
+def _final(jv, ev, pi=None):
+    it = jv.get('INPUTTRACE') or {}
+    return json.dumps({'load': it.get('load'), 'pi': it.get('pi') if pi is None else pi,
+                       'pg': it.get('pg'), 'b': [[1, ev]]})
+
+
+def _built(code, field='page_trace'):
+    """What the export shows in participant.<field>: built from the two
+    streams (page_watch / page_trace are no longer stored, 2026-12-07)."""
+    from aidetection import inputtrace
+    v = pv(code)
+    return inputtrace.build_export_field(field, v.get('input_log') or {}, v.get('screen_log') or {}) or {}
+
+
 def test_trace_and_post(client):
-    section('F. per-page trace on every page (the input tracer since iteration 4); the old pages\' '
-            'POST channel of trace and page watch (kept one release)')
+    section('F. per-page trace on every page (the input tracer); its POST and beacon channels; '
+            'the old pages\' messages, inputs and beacons ignored')
+    from aidetection import inputtrace
     s, codes = session(1, tab_monitor=True, page_trace=True, page_watch=True)
     code = codes[0]
     resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
     check(page_name_of(path_of(resp)) == 'welcome', 'on welcome')
     check('aidetection/inputtrace.js' in resp.text and socket_url(resp.text) is not None,
-          'a `before` page: trace script and a live socket while a recorder is on')
+          'a `before` page: trace script and a live socket while page_trace / page_watch are on')
     idx = page_index(resp)
+    jv = js_vars(resp.text)
     send(client, socket_url(resp.text), {'type': 'pagetrace', 'trace': {
         'page': f'before/welcome#{idx}', 't_epoch': 7, 'dur': 5, 'seq': 1, 'fields': {}}}, timeout=1)
     send(client, socket_url(resp.text), {'type': 'pagewatch', 'snap': {
         'page': f'before/welcome#{idx}', 't_epoch': 7, 'dur': 5, 'seq': 1}}, timeout=1)
     time.sleep(0.3)
     v = pv(code)
-    check((v.get('page_trace') or {}).get(f'before/welcome#{idx}', {}).get('rx') == 'live',
-          f'the live trace on welcome is stored ({sorted(v.get("page_trace") or {})})')
-    check((v.get('page_watch') or {}).get(f'before/welcome#{idx}', {}).get('rx') == 'live',
-          'the live page-watch snapshot on welcome is stored')
-    big = 'x' * 70000      # over the beacon limit (60 000)
-    data = dict(payload_for('welcome'),
-                pagetrace_final=json.dumps({'page': f'before/welcome#{idx}', 't_epoch': 7, 'dur': 900, 'seq': 9,
-                                            'fields': {'consent': {'changes': 1}}}),
-                pagewatch_final=json.dumps({'page': f'before/welcome#{idx}', 't_epoch': 7, 'dur': 900, 'seq': 9,
-                                            'pad': big}))
+    check('page_trace' not in v and 'page_watch' not in v and not v.get('input_log'),
+          'an old page\'s live pagetrace / pagewatch snapshot is ignored (nothing stored)')
+    # a stream over the beacon limit (60 000 characters) rides the POST
+    ev = [[0, 'L', {'t0': 7}]] + [[i + 1, 'P', i, i] for i in range(4000)] + [[4900, 'X', 'submit']]
+    check(len(json.dumps(ev)) > 60000, f'the stream is over the beacon limit ({len(json.dumps(ev))} chars)')
+    data = dict(payload_for('welcome'), inputtrace_final=_final(jv, ev),
+                pagetrace_final=json.dumps({'page': f'before/welcome#{idx}', 't_epoch': 7, 'dur': 900, 'seq': 9}))
     r = client.post(path_of(resp), data=data, allow_redirects=True, headers=DESKTOP)
     v = pv(code)
-    t = (v.get('page_trace') or {}).get(f'before/welcome#{idx}', {})
-    w = (v.get('page_watch') or {}).get(f'before/welcome#{idx}', {})
-    check(t.get('rx') == 'form' and t.get('dur') == 900, f'the final trace rode the POST ({t.get("rx")})')
-    check(w.get('rx') == 'form' and len(w.get('pad') or '') == 70000,
-          'the final page-watch snapshot over the beacon limit rode the POST')
+    t = _built(code).get(f'before/welcome#{idx}', {})
+    check(t.get('rx') == 'form' and t.get('dur') == 4900 and 'page_trace' not in v,
+          f'the stream rode the POST: the export\'s trace of welcome comes from it, the old '
+          f'pagetrace_final is not read ({t.get("rx")}, dur {t.get("dur")})')
     resp, seen = walk_to(client, code, 'instructing', start=r)
     for page, html in seen:
         check('aidetection/inputtrace.js' in html, f'the trace script is on {page}')
     idx2 = page_index(resp)
-    cr = client.post('/pagetrace_beacon', data=json.dumps(
+    j2 = js_vars(resp.text)
+    it2 = j2.get('INPUTTRACE') or {}
+    cr = client.post('/inputtrace_beacon', data=json.dumps(
+        {'pc': code, 'load': it2.get('load'), 'pi': idx2, 'pg': it2.get('pg'),
+         'b': [[1, [[0, 'L', {'t0': 3}], [4, 'X', 'link']]]]}))
+    old = client.post('/pagetrace_beacon', data=json.dumps(
         {'pc': code, 'trace': {'page': f'intro/instructing#{idx2}', 't_epoch': 3, 'dur': 4, 'seq': 1}}))
     time.sleep(0.2)
-    check(cr.status_code == 204 and (pv(code).get('page_trace') or {}).get(f'intro/instructing#{idx2}', {}).get('rx') == 'beacon',
-          'the trace beacon stores')
-    r = client.post(path_of(resp), data={'pagetrace_final': json.dumps({'page': 'intro/instructing#999', 'dur': 1})},
+    check(cr.status_code == 204 and _built(code).get(f'Introduction/instructing#{idx2}', {}).get('rx') == 'beacon',
+          'the tracer\'s beacon stores (the export\'s trace of that page came by beacon)')
+    check(old.status_code in (404, 405), f'the old /pagetrace_beacon route is gone ({old.status_code})')
+    r = client.post(path_of(resp), data={'inputtrace_final': _final(j2, [[0, 'L', {}]], pi=999)},
                     allow_redirects=True, headers=DESKTOP)
-    check('intro/instructing#999' not in (pv(code).get('page_trace') or {}),
-          'a POSTed trace for another page index is refused')
-    s, codes = session(1, tab_monitor=True, page_trace=False)
+    check(not any(k.endswith('#999') for k in (pv(code).get('input_log') or {})),
+          'a POSTed stream for another page index is refused')
+    s, codes = session(1, tab_monitor=True, page_trace=False, page_watch=False)
     resp = client.get(f'/InitializeParticipant/{codes[0]}', allow_redirects=True, headers=DESKTOP)
-    idx = page_index(resp)
-    client.post(path_of(resp), data=dict(payload_for('welcome'), pagetrace_final=json.dumps(
-        {'page': f'before/welcome#{idx}', 'dur': 1})), allow_redirects=True, headers=DESKTOP)
-    check('page_trace' not in pv(codes[0]), 'switch off: a POSTed trace is not stored')
+    jv = js_vars(resp.text)
+    client.post(path_of(resp), data=dict(payload_for('welcome'), inputtrace_final=_final(jv, ev[:5])),
+                allow_redirects=True, headers=DESKTOP)
+    v = pv(codes[0])
+    cfg = dict(s.config)
+    check(v.get('input_log') and 'page_trace' not in v
+          and inputtrace.export_value('page_trace', None, v['input_log'], v.get('screen_log'), cfg) is None,
+          'page_trace off: the stream is stored (input_tracer, the profile), no page_trace stored or exported')
 
 
 def test_decoy(client):

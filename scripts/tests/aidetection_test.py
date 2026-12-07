@@ -57,7 +57,7 @@ _SOCKET_RE = re.compile(r'id="otree-live"[^>]*data-socket-url="([^"]+)"')
 _JSVARS_RE = re.compile(r'var js_vars = (\{.*?\});</script>', re.S)
 DESKTOP = {'user-agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                           '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')}
-FIELDS = ('agent_marker_count', 'agent_marker_log', 'agent_marker_disqualified', 'page_watch')
+FIELDS = ('agent_marker_count', 'agent_marker_log', 'agent_marker_disqualified', 'page_watch', 'page_trace')
 
 
 def check(cond, msg):
@@ -185,22 +185,21 @@ def test_off(client):
     pages = [p for p, _ in seen]
     check(pages[-1] == 'instructing', f'walked to instructing ({pages})')
     for page, html in seen:
-        # the input tracer IS the template's own behaviour capture on the
-        # welcome page (telemetry_behaviour_capture, on in the Prolific
-        # profile; it replaced telemetry_capture.js there in iteration 4), so
-        # it is expected there and nowhere else this walk reaches
-        tracer_ok = (('aidetection/inputtrace.js' in html) == (page == 'welcome'))
+        # the input tracer runs on EVERY page of the shipped Prolific profile
+        # (input_tracer, 2026-12-07: record-only, nothing visible), so it is
+        # expected on every page this walk reaches
+        tracer_ok = 'aidetection/inputtrace.js' in html
         check('ai_notice_note' not in html and 'ai_notice_visible' not in html
               and tracer_ok and not am(html),
               f'OFF: {page} carries no note, line, script or watcher config '
-              f'(the input tracer only on welcome, the behaviour capture)')
+              f'(the input tracer on every page: the profile\'s, invisible)')
     url = socket_url(resp.text)
     check(url is not None, 'the monitored page has its live socket (the channel exists)')
     reply = send(client, url, marker('off-1'))
     check(reply is None, f'an agent_marker message is ignored when off (reply {reply})')
     send(client, url, {'type': 'pagewatch', 'snap': {'page': f'intro/instructing#9', 'dur': 1}}, timeout=1)
     r = client.post('/pagewatch_beacon', data=json.dumps({'pc': code, 'snap': {'page': 'before/welcome#1', 'dur': 1}}))
-    check(r.status_code == 204, f'the beacon route answers 204 (HTTP {r.status_code})')
+    check(r.status_code in (404, 405), f'the old page-watch beacon route is gone (HTTP {r.status_code})')
     time.sleep(0.3)
     v = pv(code)
     check(not any(f in v for f in FIELDS),
@@ -410,7 +409,9 @@ def test_outro(client):
 
 
 def test_pagewatch(client):
-    section('G. page watch: the tracer on every page; an old page\'s live and beacon snapshots stored (one release), a page not yet reached refused')
+    section('G. page watch: the tracer on every page; an old page\'s live and beacon snapshots ignored; '
+            'page_watch built at export only')
+    from aidetection import inputtrace
     s, codes = session(1, tab_monitor=True, page_watch=True)
     code = codes[0]
     resp, seen = walk_to(client, code, 'instructing')
@@ -420,17 +421,22 @@ def test_pagewatch(client):
         'page': f'intro/instructing#{idx}', 't_epoch': 5, 'dur': 10, 'seq': 1}}, timeout=1)
     r = client.post('/pagewatch_beacon', data=json.dumps(
         {'pc': code, 'snap': {'page': 'before/welcome#1', 't_epoch': 3, 'dur': 50, 'seq': 4}}))
-    check(r.status_code == 204, 'beacon answers 204')
-    client.post('/pagewatch_beacon', data=json.dumps(
-        {'pc': code, 'snap': {'page': 'main/GameStart#99', 't_epoch': 9, 'dur': 50, 'seq': 4}}))
-    client.post('/pagewatch_beacon', data=json.dumps(
-        {'pc': code, 'snap': {'page': 'before/welcome#1', 't_epoch': 3, 'dur': 20, 'seq': 2}}))
     time.sleep(0.3)
-    pw = pv(code).get('page_watch') or {}
-    check(pw.get(f'intro/instructing#{idx}', {}).get('rx') == 'live', f'the live snapshot is stored ({sorted(pw)})')
-    check(pw.get('before/welcome#1', {}).get('rx') == 'beacon' and pw['before/welcome#1'].get('dur') == 50,
-          'the beacon snapshot is stored, and an older one does not replace it')
-    check('main/GameStart#99' not in pw, 'a beacon for a page not yet reached is refused')
+    check(r.status_code in (404, 405) and 'page_watch' not in pv(code),
+          f'the old live snapshot and beacon are not stored (route gone: {r.status_code})')
+    it = js_vars(resp.text).get('INPUTTRACE') or {}
+    rep_ = send(client, socket_url(resp.text), dict(type='inputtrace', pi=it.get('pi'), load=it.get('load'),
+                                                    pg=it.get('pg'), seq=1,
+                                                    ev=[[0, 'L', {'t0': 5}], [10, 'P', 3, 4]]))
+    v = pv(code)
+    pw = inputtrace.build_export_field('page_watch', v.get('input_log'), v.get('screen_log')) or {}
+    check(rep_ and rep_.get('ack') == 1 and 'page_watch' not in v
+          and pw.get(f'Introduction/instructing#{idx}', {}).get('rx') == 'live',
+          f'the tracer\'s live batch is stored; page_watch is not, the export builds it ({sorted(pw)})')
+    rb = client.post('/inputtrace_beacon', data=json.dumps(
+        {'pc': code, 'load': 'ahead', 'pi': idx + 40, 'b': [[1, [[0, 'L', {}]]]]}))
+    check(rb.status_code == 204 and not any(k.endswith(f'#{idx + 40}') for k in (pv(code).get('input_log') or {})),
+          'a beacon for a page not yet reached is refused')
 
 
 def main():

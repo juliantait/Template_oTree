@@ -106,24 +106,35 @@ DETECTION_DEFAULTS = {
         'module': 'aidetection/inputtrace.py + _static/aidetection/inputtrace.js (iteration 4)',
         'records': ("participant.input_log: one compact event stream per page load (pointer "
                     "path, clicks, keystroke times, value changes, paste / copy, hand-back "
-                    "timing; never key identities, values or clipboard contents); DERIVED from "
-                    "it: participant.page_watch (page_watch on), participant.page_trace "
-                    "(page_trace on), telemetry_welcome / telemetry_quiz "
-                    "(telemetry_behaviour_capture on)"),
+                    "timing; never key identities, values or clipboard contents); summary "
+                    "columns input_paste_count, input_copy_count, input_value_no_pointer, "
+                    "input_value_no_event, input_teleports, input_reentry_jumps, "
+                    "input_click_no_approach, input_untrusted, input_fast_keys, input_suspect "
+                    "(a draft rule, record-only); DERIVED from it: telemetry_welcome / "
+                    "telemetry_quiz at those pages' POST (telemetry_behaviour_capture on), and "
+                    "the page_watch / page_trace export columns, built AT EXPORT, never stored "
+                    "during the study (page_watch / page_trace on)"),
         'can_enforce': False,     # record-only, online and in the lab
         'config': {
-            # True = the tracer on EVERY page (its stream only). The three OLD
-            # keys stay as COMPAT ALIASES (frozen sessions, prelaunch checks,
-            # the profiles): each switches the tracer on AND asks for its old
-            # field, now derived from the stream:
-            #   page_watch=True    every page; participant.page_watch (the
-            #                      window half from the screen recorder)
-            #   page_trace=True    every page; participant.page_trace
+            # True = the tracer on EVERY page, `before` pages included (its
+            # stream and the input_* summary columns). TRUE IN BOTH
+            # RECRUITMENT PROFILES since 2026-12-07 (Julian: "input is tracked
+            # from start to finish"); the default stays False like every
+            # recorder. The three OLD keys stay as COMPAT ALIASES (frozen
+            # sessions, prelaunch checks, the profiles): each switches the
+            # tracer on AND asks for its old column, now derived:
+            #   page_watch=True    every page; the page_watch export column
+            #                      (built at export; window half from the
+            #                      screen recorder)
+            #   page_trace=True    every page; the page_trace export column
             #   telemetry_behaviour_capture=True (declared in settings.py, the
-            #                      template's own key)  ONLY the welcome and the
-            #                      quiz page; telemetry_welcome / telemetry_quiz
-            # The live socket on the `before` pages comes with the every-page
-            # scope only (inputtrace.before_socket).
+            #                      template's own key)  telemetry_welcome /
+            #                      telemetry_quiz; ALONE (a session frozen
+            #                      before input_tracer) only the welcome and
+            #                      the quiz page, as it ran then
+            # The live socket on the `before` pages comes with page_watch /
+            # page_trace only (the lab; inputtrace.before_socket): with
+            # input_tracer alone the stream rides the POST and the beacon.
             'input_tracer': False,
             'page_watch': False,
             'page_trace': False,
@@ -333,9 +344,9 @@ PARTICIPANT_FIELDS = [
     'agent_marker_count',         # AI-panel markers: distinct showings counted (warn / exclude) or seen (record)
     'agent_marker_log',           # [{event_id, phase, marker, ms, client_t, page_index, page, app, round, mode, ts, counted}]
     'agent_marker_disqualified',  # True once removed by the marker rule (exit -9 agent_marker)
-    'page_watch',                 # {page-load key: snapshot} DERIVED from input_log + screen_log (page_watch on)
+    'page_watch',                 # {page-load key: snapshot}: since 2026-12-07 NOT stored, BUILT AT EXPORT from input_log + screen_log (page_watch on); declared for the export column and the copies sessions run on iteration 4 stored
     # iteration 2
-    'page_trace',                 # {page-load key: per-field trace} DERIVED from input_log + screen_log (page_trace on)
+    'page_trace',                 # {page-load key: per-field trace}: BUILT AT EXPORT like page_watch (page_trace on)
     'ai_notice_shown',            # True once a page rendered the AI notice (ai_notice on)
     'bot_dotbi_variant',          # DOT-BI: the opaque variant id of the last graded try (dotbi_retry on)
     'bot_dotbi_log',              # DOT-BI: [{t, variant, answer, ms, correct}] one per graded try (dotbi_retry on)
@@ -350,6 +361,17 @@ PARTICIPANT_FIELDS = [
     'screen_side_panel',          # '' | 'suspect' (a shrink + a visible-tab focus loss or right exit on one load)
     # iteration 4: the input tracer (inputtrace.py)
     'input_log',                  # {page-load key: {page, app, round, pi, load, rx, sq, ev: [[t, kind, ...]]}}
+    # iteration 4b: the input tracer's summary columns (inputtrace.input_columns, record-only)
+    'input_paste_count',          # paste events, every page
+    'input_copy_count',           # copy events, every page
+    'input_value_no_pointer',     # value changes (input / change event) with no pointer or key within 300 ms
+    'input_value_no_event',       # values that changed with no event at all (set by a script)
+    'input_teleports',            # pointer jumps > 300 px with no path between
+    'input_reentry_jumps',        # the same jump right after the pointer left / the window lost focus
+    'input_click_no_approach',    # presses with no approach path
+    'input_untrusted',            # untrusted clicks (not relayed from a key) and untrusted submits
+    'input_fast_keys',            # trusted keydown gaps under 15 ms
+    'input_suspect',              # '' | 'suspect': DRAFT rule, >= 2 of 5 signs on one page load
 ]
 
 
@@ -388,6 +410,8 @@ def preset(*bases, **overrides):
 #     dict(name='prolific_ai_test', ..., **aidetection_config.AGENT_TEST)
 #
 # RECORD_ALL: every recorder on, nobody removed, nothing an agent can read.
+# (page_watch / page_trace also open the `before` pages' live socket for the
+# tracer: inputtrace.before_socket.)
 RECORD_ALL = preset(
     ai_agent_marker='record',
     ai_agent_marker_pre_agreement=True,

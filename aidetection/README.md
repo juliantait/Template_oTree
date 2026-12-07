@@ -32,12 +32,24 @@ and one event stream (`inputtrace.py`, `_static/aidetection/inputtrace.js`);
 `page_trace`, `telemetry_welcome` / `telemetry_quiz`) are DERIVED from it on
 the server, key for key. See "The input tracer" below.
 
+**ITERATION 4b (2026-12-07, Julian's decisions on the iteration 4 report).**
+The input tracer runs on EVERY page in BOTH recruitment profiles
+(`input_tracer`), welcome to the end, record-only and invisible; the
+Prolific `before` pages carry it without a live socket. `page_watch` /
+`page_trace` are no longer stored during the study: they are BUILT AT
+EXPORT from `input_log` + `screen_log` (same keys and shapes). New summary
+columns `input_*` (with a DRAFT `input_suspect` rule). The one-release
+compatibility for old cached pages is gone.
+
 - Evidence per signal (what it catches, per agent family, how often it fires on a
   human): Experts `AI_in_Research/ai_agent_detection/report_agents_detection_2026-12-01.md`,
   appendix "what we can measure and flag".
 - Fields and exit code: `docs/CODEBOOK.md`, "AI detection". Why it is built this
   way: `.claude/decisions/screening_and_integrity.md` (2026-12-06, 2026-12-07).
-- Tests: `scripts/tests/screenrec_legacy_equivalence_test.py`,
+- Tests (iteration 4b adds `inputtrace_export_test.py`: the export equals
+  what iteration 4 stored, fixture `inputtrace_export_fixture.json` recorded
+  on 5a4b66f by `inputtrace_export_fixture_record.py`):
+  `scripts/tests/screenrec_legacy_equivalence_test.py`,
   `screenrec_trigger_test.py`, `screenrec_stream_test.py` (in-process),
   `screenrec_browser_check.py` (Chromium), `focus_trace_test.py`,
   `inputtrace_legacy_equivalence_test.py`, `inputtrace_stream_test.py`
@@ -89,7 +101,7 @@ page sequences at boot (`check_page_subsets`, called from settings.py).
 | AI notice (`html/assets.html`, `html/ai_notice_line.html`) | `ai_notice` (False), `ai_notice_mode` ('forbid'; 'allow' is a tester switch), `ai_notice_verify_url` (''), `ai_notice_real_hosts` ('') | no | hidden note on every page; one statement on `before.TabMonitorAgree` |
 | AI tick (`aitick.py`, `html/ai_notice_line.html`, `html/ai_tick_block.html`) | `ai_notice_tick` (False), `ai_notice_visible_pages` (['TabMonitorAgree']), `ai_notice_fallback_pages` (['ConfirmProlificID']) | no (required to continue) | the agreement page, else the ID page |
 | AI self-report (`aiselfreport.py`, `html/ai_self_report.html`) | `ai_self_report` (False) | no | its own page `outro.AISelfReport`, completers, before Results |
-| The input tracer (`inputtrace.py`, `_static/aidetection/inputtrace.js`, iteration 4) | `input_tracer` (False; **True in the lab**, `RECORD_ALL`); compat aliases `page_watch` (False) and `page_trace` (False): each runs the tracer on every page AND asks for its derived field; `telemetry_behaviour_capture` (settings.py; **True in both profiles**): the tracer on the welcome and the quiz page only, for `telemetry_welcome` / `telemetry_quiz` | no (record-only everywhere) | every page (or welcome + quiz); live socket, the page's own POST, beacon |
+| The input tracer (`inputtrace.py`, `_static/aidetection/inputtrace.js`, iteration 4) | `input_tracer` (False; **True in both profiles** since 2026-12-07: the lab through `RECORD_ALL`, Prolific in its profile); compat aliases `page_watch` (False) and `page_trace` (False; True in the lab): each runs the tracer on every page AND asks for its export column (built at export); `telemetry_behaviour_capture` (settings.py; True in both profiles): `telemetry_welcome` / `telemetry_quiz`, and ALONE (a session frozen before `input_tracer`) the tracer on the welcome and the quiz page only | no (record-only everywhere) | every page; the page's own POST and beacon, plus the live socket where the page has one (monitored pages; the lab's `before` pages) |
 | Attestation buttons (`attest.py`) | `ai_attest_buttons` (**'hidden'**; 'visible', 'off'), `attest_pages` ('all') | no | decision Next buttons: task, quiz, Demographics, Feedback, AI self-report |
 | DOT-BI retry + variant log (`dotbi_retry.py`) | `dotbi_retry` (False) | the template's gate does (-5), unchanged | `before.DotBiGate` |
 | Welcome decoy split (`decoy.py`) | `welcome_decoy`, `welcome_decoy_armed` (None = follow `bot_detection` / `bot_detection_armed`) | armed: yes (-5, as before) | `before.welcome` |
@@ -128,9 +140,10 @@ implementation for both streams).
   `hooks.page_post` before oTree handles the form), beacon
   (`/screenrec_beacon` on pagehide, hidden tab, link click). **The Prolific
   `before` pages keep no live socket** (form + beacon carry it, so Enter in the
-  ID field keeps submitting); they get one only while the input tracer runs
-  on every page (`input_tracer` / `page_watch` / `page_trace`) or
-  `ai_agent_marker_pre_agreement` is on, as before.
+  ID field keeps submitting); they get one only under `page_watch` /
+  `page_trace` (the lab) or with `ai_agent_marker_pre_agreement` on. The
+  input tracer alone (`input_tracer`, the Prolific profile) opens none: its
+  stream rides the POST and the beacon like this recorder's.
 - **Runs** when `screen_recorder` is on, or any trigger that reads the stream
   is (`tab_monitor`, `telemetry_focus_trace`, `ai_agent_marker`), so a session
   frozen before the key keeps its monitor; and on every page the input
@@ -284,7 +297,9 @@ included; recording never depends on arming; nothing is shown.
 events per load, ~2.5 MB per participant, `participant_extra
 ['input_log_dropped']`), through the screen recorder's store
 (`screenrec.ingest` with the tracer's spec): live `inputtrace` batches every
-2 s (acknowledged, resent), `inputtrace_final` on the POST, `/inputtrace_beacon`.
+2 s (acknowledged, resent) where the page has a socket, `inputtrace_final` on
+the POST, `/inputtrace_beacon`. Plus the `input_*` summary columns below and
+the two telemetry blobs. Nothing else.
 
 **Derived** (pure functions in `inputtrace.py`, held equal to the old scripts by
 `scripts/tests/inputtrace_legacy_equivalence_test.py`):
@@ -292,30 +307,76 @@ events per load, ~2.5 MB per participant, `participant_extra
 | column | when | from |
 |---|---|---|
 | `telemetry_welcome` / `telemetry_quiz` (participant + `before` / `intro` Player) | `telemetry_behaviour_capture`; at the page's accepted POST (`hooks.telemetry`) | the load that submitted, cut at its exit `X`; blur / hidden from its screen record. The old JSON key for key, so `format_session_data.py`'s `bot_*` columns are unchanged |
-| `page_trace` | `page_trace`; at every batch | the load's stream + its screen record (`tab_hidden`, `window_blurred`, the blur entries of `event_log`) |
-| `page_watch` | `page_watch`; at every batch of either stream | input half (`hb`, `path`, `clk`, `der`, pointer counts) from the tracer, window half (`win`, `focus`, `pres`, `inj`) from the screen recorder |
+| `page_trace` | `page_trace`; **AT EXPORT** (never stored since 4b) | each load's stream + its screen record (`tab_hidden`, `window_blurred`, the blur entries of `event_log`) |
+| `page_watch` | `page_watch`; **AT EXPORT** | input half (`hb`, `path`, `clk`, `der`, pointer counts) from the tracer, window half (`win`, `focus`, `pres`, `inj`) from the screen recorder |
 
 Keys of `page_watch` / `page_trace` stay the old scripts' (the app's name in
 the URL: `Introduction/quiz#7`; `input_log` uses the app: `intro/quiz#7`).
 
-**Where it runs** (`inputtrace.scope`): every page with `input_tracer`,
-`page_watch` or `page_trace`; only welcome + quiz with just
-`telemetry_behaviour_capture` (the Prolific profile: the old capture's
-footprint, nothing more; the welcome page keeps no live socket, its stream
-rides the POST).
+**Built at export** (iteration 4b; Julian: stop storing them during the
+study): `inputtrace.install_export_derivation` wraps oTree's
+`otree.export.get_rows_for_wide_csv` once, at import, so every wide export
+gets the two columns built from the row's own `input_log` + `screen_log`:
+/ExportWide and `/api/export_wide` (so `scripts/export_data.py` and then
+`format_session_data.py`, which drops them as large columns anyway) and
+Download data (`core/data_download.py` reads the same function). A row that
+already holds a STORED copy (a session run on iteration 4) exports that copy;
+a session with the key off exports them blank. The switches are read from the
+row's `session.config.page_watch` / `.page_trace` columns (no extra query;
+Download data counts its SQL). Proof: `inputtrace_export_test.py` (a real lab
+participant recorded on 5a4b66f: built == stored, byte for byte; the wide
+rows, Download data's SENSITIVE table and the CSV carry it; nothing stored
+live). Gone with it: the drop counters `page_watch_dropped` /
+`page_trace_dropped` (an entry over the old snapshot cap is left out of the
+export, past the old total cap a stub is exported, as before).
 
-**One release of compatibility:** a page still open on the cached
-`pagewatch.js` / `pagetrace.js` / `telemetry_capture.js` keeps working: the
-live types `pagewatch` / `pagetrace`, the hidden inputs `pagewatch_final` /
-`pagetrace_final` / `telemetry_welcome` / `telemetry_quiz` (the latter kept
-only when no stream of that load came) and the routes `/pagewatch_beacon` /
-`/pagetrace_beacon` are stored as before (`inputtrace.py`, LEGACY section).
+**The summary columns** (`inputtrace.input_columns`, pure, refreshed on every
+stored batch like `screen_*`; record-only, nothing reads them live):
+
+| column | counts, summed over every page load |
+|---|---|
+| `input_paste_count` / `input_copy_count` | paste / copy events (never the contents) |
+| `input_value_no_pointer` | value changes reported by an input / change event with no pointer AND no key within 300 ms before (autofill, a password manager, a script or an agent filling a field) |
+| `input_value_no_event` | values that changed with NO event at all, found by the tracer's 250 ms poll (set by a script) |
+| `input_teleports` | pointer jumps > 300 px with no path between (on a move or at a press) |
+| `input_reentry_jumps` | the same jump right after the pointer left / the window lost focus (usually human) |
+| `input_click_no_approach` | presses with no approach path (at most one move in the 300 ms before, that move > 100 px) |
+| `input_untrusted` | untrusted clicks (`isTrusted` false) and untrusted submits; a click within 100 ms after a trusted key is the template's own keyboard shortcut (global.js Enter, instructions.js arrows) and is left out |
+| `input_fast_keys` | trusted keydowns closer than 15 ms to the one before |
+| `input_suspect` | `'suspect'` when ONE page load shows at least TWO of: an untrusted click / submit; a value set with no event; >= 3 value changes with no pointer or key near; >= 2 teleports + clicks without approach; >= 10 fast keydown gaps. Else `''` |
+
+**`input_suspect` IS A DRAFT RULE FOR THE OWNER** (like `screen_side_panel`):
+thresholds chosen to be conservative (two independent signs on the same page
+load) with no human base rate yet; the lab's record-only data is where that
+rate comes from. A reading for analysis, never a verdict: nothing is armed,
+shown or removed on it. On the harness scenarios: the person-like page is not
+suspect, the agent-like page (script-set values, untrusted clicks, a
+requestSubmit) is; a real-Chromium lab walk is not.
+
+**Where it runs** (`inputtrace.scope`): every page with `input_tracer`
+(both profiles), `page_watch` or `page_trace`; only welcome + quiz with just
+`telemetry_behaviour_capture` (a session frozen before `input_tracer`: never
+widened after the fact). The `before` pages open a live socket for it only
+under `page_watch` / `page_trace` (`inputtrace.before_socket`: the lab);
+on Prolific the stream rides the POST and the beacon, and Enter keeps
+submitting there.
+
+**No compatibility layer** (removed in 4b; was one release): the old live
+types `pagewatch` / `pagetrace`, the routes `/pagewatch_beacon` /
+`/pagetrace_beacon` and the posted hidden inputs `pagewatch_final` /
+`pagetrace_final` / `telemetry_welcome` / `telemetry_quiz` are not read any
+more. The CONFIG keys stay (`page_watch`, `page_trace`,
+`telemetry_behaviour_capture`): frozen session configs and the prelaunch
+checks read them. (`inputtrace.js` still lists `pagewatch_final` /
+`pagetrace_final` among its own inputs to skip: the equivalence harness runs
+the frozen old scripts beside it, which still create them.)
 
 **Known differences from the old scripts** (all else equal on the harness
 scenarios): `seq` in `page_watch` / `page_trace` counts batches, not
 snapshots; a page submitted by `form.submit()` (no submit event) used to post
 the behaviour capture's last 2-second snapshot, the derived blob ends at the
-actual submit; past 2000 hand-back or input events on one page the per-field
+actual submit (A FIX, Julian 7 Dec: the data ends at the real submit; no
+emulation of the old staleness); past 2000 hand-back or input events on one page the per-field
 counts stop growing (the old trace counted on; `key_times` keeps its 400 cap);
 the old capture started at the end of the welcome / quiz template, the tracer
 at the top of the page (a few ms more `time_on_page_ms`).
@@ -396,7 +457,7 @@ The point: learn how often humans trip the detectors (false positives).
 | tab monitor | ON (lab profile), **record-only**: no agreement page (`TabMonitorAgree` skipped), the tab trigger unarmed at 'record', no overlay / modal, nobody removed; hidden-tab losses in `tab_observed_count` / `_log`, flag `observed`; threshold 4 s as on Prolific (comparable) |
 | `telemetry_focus_trace` | ON (task page, every departure, derived from the stream) |
 | AI-panel markers | `ai_agent_marker='record'`, `ai_agent_marker_pre_agreement` on; **every level is read as 'record'** (the lab cap; `agentmarker.mode_of`) |
-| the input tracer (page watch, page trace) | ON (`input_tracer`, every page, `before` pages included; `page_watch` / `page_trace` derived) |
+| the input tracer (page watch, page trace) | ON (`input_tracer`, every page, `before` pages included, with their live socket; `page_watch` / `page_trace` built at export; the `input_*` columns) |
 | hidden AI note | ON (`ai_notice`: visually hidden, 1x1 px clipped; screen readers read it) |
 | attestation | 'hidden' (default) |
 | AI tick | OFF, and **never renders in the lab even switched on** (runtime guard `aitick.tick_on`) |
@@ -508,14 +569,17 @@ Iteration 4, the input tracer (2026-12-07):
 | file | the line | for |
 |---|---|---|
 | `aidetection/hooks.py:70` `js_vars`, `:167` `page_context` | `inputtrace.js_vars(player, <the SCREENREC load>)`; `inputtrace_on` | the tracer's page config (one load id for both streams) |
-| `aidetection/hooks.py:195,199` `page_post` | `inputtrace.store_post` (+ `legacy_store_post`, one release) | form channel (pagewatch.py / pagetrace.py's are gone) |
-| `aidetection/hooks.py:116` `before_live_on` | `inputtrace.before_socket(config)` | the `before` pages' socket |
+| `aidetection/hooks.py:195` `page_post` | `inputtrace.store_post` (4b: `legacy_store_post` removed) | form channel (pagewatch.py / pagetrace.py's are gone) |
+| `aidetection/hooks.py:116` `before_live_on` | `inputtrace.before_socket(config)` (4b: only under `page_watch` / `page_trace`) | the `before` pages' socket |
 | `aidetection/html/assets.html:45` | `inputtrace.js` where `inputtrace_on`, after `screenrec.js` (the `pagewatch.js` / `pagetrace.js` includes removed) | |
 | `before/__init__.py:777` `welcome.before_next_page` | `participant.telemetry_welcome = aidetection_hooks.telemetry(player, 'welcome')` (the field left `get_form_fields`, `TELEMETRY_CONFIG` left `js_vars`) | the behaviour capture from the stream |
 | `before/welcome+consent.html` | the `telemetry_welcome` hidden input and the `telemetry_capture.js` include removed | |
 | `intro/__init__.py:7`, `:623` `quiz.before_next_page` | import; `blob = aidetection_hooks.telemetry(player, 'quiz')` (the field left `get_form_fields`; the quiz's own `js_vars` is gone: the base's carries INPUTTRACE) | |
 | `intro/templates/quiz.html` | the `telemetry_quiz` hidden input and the script include removed | |
-| `outro/__init__.py:974` | `install_routes()` installs `/inputtrace_beacon` (+ the two old routes, one release) | beacon channel |
+| `outro/__init__.py:974` | `install_routes()` installs `/inputtrace_beacon` (4b: the two old routes removed) | beacon channel |
+| `aidetection/inputtrace.py` `_register` (import time, every worker) | 4b: `install_export_derivation()` wraps `otree.export.get_rows_for_wide_csv` | page_watch / page_trace built at export |
+| `aidetection/screenrec.py` `_after` | 4b: no longer refreshes a stored page_watch | |
+| `settings.py` `RECRUITMENT_PROFILES['prolific']` | 4b: `input_tracer=True` | the tracer on every Prolific page |
 | `settings.py:619` STATIC_VERSION | 43 → 44 (+ manifest restamped) | `inputtrace.js`; three scripts deleted; `screenrec.js` (AIDStream, the page watch's window details) |
 | `scripts/format_session_data.py` | `participant.input_log` blanked with the other raw blobs | |
 | `aidetection/screenrec.py` `spec` / `ingest(..., sp)` / `store_post(page, sp)` / `store_beacon(body, sp)`, `runs_on`, `store_active` | the store shared by both streams; the recorder also runs where the tracer does | |

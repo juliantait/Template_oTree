@@ -8,21 +8,28 @@ websocket for the browser's batches, the beacon route.
 
   A  config: the key, the field, the compat aliases; everything off = no
      INPUTTRACE, no script, an inputtrace message ignored, nothing stored
-  B  the Prolific profile (telemetry_behaviour_capture only): the tracer on
-     the welcome and the quiz page ONLY, welcome keeps NO live socket; the
-     welcome POST's stream derives telemetry_welcome (Player + participant),
-     the quiz's accepted POST telemetry_quiz; the bot_* columns read them
-  C  one release of compatibility: an old cached page's posted
-     telemetry_welcome blob is kept when no stream came; no JavaScript at all
-     = blank ("not measured")
+  B  a session frozen before input_tracer (telemetry_behaviour_capture
+     only): the tracer on the welcome and the quiz page ONLY, welcome keeps NO
+     live socket; the welcome POST's stream derives telemetry_welcome (Player
+     + participant), the quiz's accepted POST telemetry_quiz; the bot_*
+     columns read them
+  B2 THE SHIPPED PROLIFIC PROFILE (input_tracer on, 2026-12-07): the tracer on
+     EVERY page from welcome to Results, the `before` pages WITHOUT a live
+     socket (their stream rides the POST: stored, telemetry derived)
+  C  the old hidden input is no longer read (compatibility removed): a posted
+     telemetry_welcome blob with no stream leaves the column blank, as does
+     no JavaScript at all ("not measured")
   D  every page (input_tracer + page_watch + page_trace, the lab's keys):
-     live batches stored once per (load, seq) and acknowledged; page_watch and
-     page_trace entries derived for the load, the screen half following the
-     screen recorder's batches; a `before` page has its socket
+     live batches stored once per (load, seq) and acknowledged; a `before`
+     page has its socket; page_watch / page_trace are NOT stored (built at
+     export: inputtrace_export_test.py), the input_* columns are
   E  form channel on a REJECTED quiz submit; beacon for a reached page only;
      a stale tab recorded under its own index, unanswered
   F  caps: events per load, characters per participant (stub + counter)
-  G  old cached page watch / page trace messages and beacons still stored
+  G  old cached page watch / page trace messages and beacons are IGNORED
+     (their live types and routes are gone)
+  H  the input_* summary columns: the human scenario is not suspect, the
+     agent scenario is; key-relayed clicks are not untrusted; fast keys
 
 Run:  python scripts/tests/inputtrace_stream_test.py       (no server needed)
 Exit 0 = all checks passed.
@@ -112,7 +119,7 @@ def test_config(client):
 
 
 def test_prolific(client):
-    section('B. Prolific (telemetry only): welcome + quiz only; telemetry derived')
+    section('B. a session frozen before input_tracer (telemetry only): welcome + quiz only')
     s, codes = session(1, **dict(OFF, telemetry_behaviour_capture=True))
     code = codes[0]
     resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
@@ -157,15 +164,53 @@ def test_prolific(client):
     check(player_field('intro', code, 'telemetry_quiz') == got, 'intro.Player.telemetry_quiz holds the same blob')
 
 
+def test_prolific_profile(client):
+    section('B2. the shipped Prolific profile: the tracer on every page, `before` pages without a socket')
+    check(settings.RECRUITMENT_PROFILES['prolific'].get('input_tracer') is True
+          and settings.RECRUITMENT_PROFILES['lab'].get('input_tracer') is True,
+          'input_tracer is on in both recruitment profiles')
+    s, codes = session(1)
+    code = codes[0]
+    resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
+    jv = js_vars(resp.text)
+    check(page_name_of(path_of(resp)) == 'welcome' and 'INPUTTRACE' in jv and socket_url(resp.text) is None,
+          'welcome runs the tracer with NO live socket (Enter in a field keeps submitting)')
+    human = FIXTURE['human']
+    ev, sev = events(human['inputtrace']), events(human['screenrec'])
+    resp = client.post(path_of(resp), data=dict(payload_for('welcome'),
+                                                inputtrace_final=final_for(jv, ev),
+                                                screenrec_final=final_for(jv, sev, 'SCREENREC')),
+                       allow_redirects=True, headers=DESKTOP)
+    key, rec = rec_of(code, jv['INPUTTRACE']['load'])
+    v = pv(code)
+    check(rec is not None and rec['rx'] == ['form'] and key.startswith('before/welcome#')
+          and json.loads(v.get('telemetry_welcome') or '{}') == inputtrace.telemetry_blob(ev, sev, 'welcome'),
+          f'its stream rode the POST ({key}, {rec and rec["rx"]}); telemetry_welcome derived from it')
+    check(v.get('input_paste_count') == 1 and v.get('input_suspect') == '',
+          f'the summary columns follow the stream (paste {v.get("input_paste_count")}, '
+          f'suspect {v.get("input_suspect")!r})')
+    resp, seen = walk_to(client, code, 'Results', start=resp)
+    names = [p for p, _ in seen]
+    on = [p for p, h in seen if 'INPUTTRACE' in js_vars(h) and 'aidetection/inputtrace.js' in h]
+    check(names and names[-1] == 'Results' and on == names,
+          f'every page from the ID page to Results runs the tracer ({on} of {names})')
+    before_pages = [p for p, h in seen if p in ('ConfirmProlificID', 'TabMonitorAgree')]
+    check(before_pages and all(socket_url(h) is None for p, h in seen if p in before_pages),
+          f'the other `before` pages run it without a socket too ({before_pages})')
+    check('page_watch' not in pv(code) and 'page_trace' not in pv(code),
+          'no page_watch / page_trace (their keys are off on Prolific, and never stored anyway)')
+
+
 def test_compat_and_nojs(client):
-    section('C. an old cached page\'s posted blob (one release); no JavaScript = blank')
+    section('C. the old hidden input is no longer read; no JavaScript = blank')
     s, codes = session(2, **dict(OFF, telemetry_behaviour_capture=True))
     old_blob = json.dumps(FIXTURE['human']['telemetry'])
     resp = client.get(f'/InitializeParticipant/{codes[0]}', allow_redirects=True, headers=DESKTOP)
-    client.post(path_of(resp), data=dict(payload_for('welcome'), telemetry_welcome=old_blob),
-                allow_redirects=True, headers=DESKTOP)
-    check(pv(codes[0]).get('telemetry_welcome') == old_blob,
-          'an old page (telemetry_capture.js, no stream) keeps its posted blob')
+    r0 = client.post(path_of(resp), data=dict(payload_for('welcome'), telemetry_welcome=old_blob),
+                     allow_redirects=True, headers=DESKTOP)
+    check(page_name_of(path_of(r0)) != 'welcome' and pv(codes[0]).get('telemetry_welcome') == ''
+          and player_field('before', codes[0], 'telemetry_welcome') in ('', None),
+          'a blob POSTed under the old hidden-input name (an old cached page) is NOT taken: blank')
     resp = client.get(f'/InitializeParticipant/{codes[1]}', allow_redirects=True, headers=DESKTOP)
     r = client.post(path_of(resp), data=payload_for('welcome'), allow_redirects=True, headers=DESKTOP)
     check(page_name_of(path_of(r)) != 'welcome' and pv(codes[1]).get('telemetry_welcome') == ''
@@ -174,7 +219,7 @@ def test_compat_and_nojs(client):
 
 
 def test_every_page(client):
-    section('D. every page (the lab\'s keys): live, derived page_watch / page_trace')
+    section('D. every page (the lab\'s keys): live; page_watch / page_trace not stored')
     s, codes = session(1, **EVERY)
     code = codes[0]
     resp = client.get(f'/InitializeParticipant/{code}', allow_redirects=True, headers=DESKTOP)
@@ -197,20 +242,21 @@ def test_every_page(client):
           and rec['sq'] == [1, 2], f'stored once per (load, seq), keyed app/Page#index ({key}, {len(rec["ev"]) if rec else 0})')
     lk = inputtrace.url_key(key)
     check(lk == f'Introduction/instructing#{jv["INPUTTRACE"]["pi"]}',
-          f'the derived entries keep the old scripts\' key (the app name in the URL: {lk})')
-    pt = (pv(code).get('page_trace') or {}).get(lk)
-    check(pt and pt['page'] == lk and pt['fields'] == human['pagetrace']['fields'] and pt['key_times'] == human['pagetrace']['key_times'],
-          'page_trace[key] derived: the old per-field trace on that input')
-    pw = (pv(code).get('page_watch') or {}).get(lk)
-    check(pw and pw['hb'] == human['pagewatch']['hb'] and pw['der'] == human['pagewatch']['der']
-          and pw['focus']['deps'] == [], 'page_watch[key] derived: the input half now, no window half yet')
+          f'the export\'s entries keep the old scripts\' key (the app name in the URL: {lk})')
     sm = dict(type='screenrec', pi=jv['SCREENREC']['pi'], load=jv['SCREENREC']['load'], pg=jv['SCREENREC']['pg'],
               seq=1, ev=sev)
     send(client, url, sm)
-    pw = (pv(code).get('page_watch') or {}).get(lk)
-    check(pw and pw['focus'] == human['pagewatch']['focus'] and pw['win'] == human['pagewatch']['win']
-          and pw['pres'] == human['pagewatch']['pres'] and pw['inj'] == human['pagewatch']['inj'],
-          'the screen recorder\'s batch fills the window half (focus, win, pres, inj) of the same entry')
+    v = pv(code)
+    check('page_watch' not in v and 'page_trace' not in v and v.get('screen_log'),
+          'neither batch stores page_watch / page_trace (built at export since 2026-12-07)')
+    pw = inputtrace.build_export_field('page_watch', v['input_log'], v['screen_log']).get(lk)
+    pt = inputtrace.build_export_field('page_trace', v['input_log'], v['screen_log']).get(lk)
+    check(pt and pt['fields'] == human['pagetrace']['fields'] and pt['key_times'] == human['pagetrace']['key_times']
+          and pw and pw['hb'] == human['pagewatch']['hb'] and pw['focus'] == human['pagewatch']['focus']
+          and pw['win'] == human['pagewatch']['win'] and pw['inj'] == human['pagewatch']['inj'],
+          'what the export builds from the two stored streams: the old trace and both halves of the old watch')
+    check(v.get('input_paste_count') == 1 and v.get('input_copy_count') == 1 and v.get('input_suspect') == '',
+          f'the input_* columns are written as the batches arrive ({ {k: v.get(k) for k in inputtrace.INPUT_COLUMNS} })')
 
 
 def test_form_beacon_stale(client):
@@ -272,25 +318,70 @@ def test_caps(client):
 
 
 def test_legacy(client):
-    section('G. old cached page watch / page trace messages and beacons (one release)')
+    section('G. old cached page watch / page trace messages, inputs and beacons are ignored')
     s, codes = session(1, **EVERY)
     code = codes[0]
     resp, _ = walk_to(client, code, 'instructing')
     idx = int(path_of(resp).rstrip('/').split('/')[-1])
-    send(client, socket_url(resp.text), {'type': 'pagetrace', 'trace': {
+    url = socket_url(resp.text)
+    send(client, url, {'type': 'pagetrace', 'trace': {
         'page': f'intro/instructing#{idx}', 't_epoch': 5, 'dur': 10, 'seq': 1}}, timeout=1)
-    r = client.post('/pagetrace_beacon', data=json.dumps(
+    send(client, url, {'type': 'pagewatch', 'snap': {
+        'page': f'intro/instructing#{idx}', 't_epoch': 5, 'dur': 10, 'seq': 1}}, timeout=1)
+    rt = client.post('/pagetrace_beacon', data=json.dumps(
         {'pc': code, 'trace': {'page': 'before/welcome#1', 't_epoch': 3, 'dur': 50, 'seq': 4}}))
-    pt = pv(code).get('page_trace') or {}
-    check(r.status_code == 204 and pt.get(f'intro/instructing#{idx}', {}).get('rx') == 'live'
-          and pt.get('before/welcome#1', {}).get('rx') == 'beacon',
-          f'an old page trace live snapshot and beacon are stored ({sorted(pt)})')
+    rw = client.post('/pagewatch_beacon', data=json.dumps(
+        {'pc': code, 'snap': {'page': 'before/welcome#1', 't_epoch': 3, 'dur': 50, 'seq': 4}}))
+    snap = json.dumps({'page': f'intro/instructing#{idx}', 't_epoch': 7, 'dur': 9, 'seq': 2})
+    client.post(path_of(resp), data=dict(payload_for('instructing'), pagetrace_final=snap, pagewatch_final=snap),
+                allow_redirects=True, headers=DESKTOP)
+    v = pv(code)
+    check('page_trace' not in v and 'page_watch' not in v,
+          f'nothing stored from the old live types, hidden inputs or beacons ({sorted(k for k in v if k.startswith("page_"))})')
+    check(rt.status_code in (404, 405) and rw.status_code in (404, 405),
+          f'/pagetrace_beacon and /pagewatch_beacon are gone ({rt.status_code}, {rw.status_code})')
+    from core import livechannel
+    reg = getattr(livechannel, '_HANDLERS', None) or getattr(livechannel, 'HANDLERS', None) or {}
+    check('inputtrace' in reg and 'pagewatch' not in reg and 'pagetrace' not in reg,
+          f'the live channel knows inputtrace, not the old types ({sorted(reg)})')
+
+
+def test_columns(client):
+    section('H. the input_* summary columns (record-only; the suspect rule is a draft)')
+    human, agent = FIXTURE['human'], FIXTURE['agent']
+    hc = inputtrace.input_columns({'a': {'ev': events(human['inputtrace'])}})
+    ac = inputtrace.input_columns({'a': {'ev': events(agent['inputtrace'])}})
+    check(hc['input_paste_count'] == 1 and hc['input_copy_count'] == 1 and hc['input_teleports'] == 1
+          and hc['input_reentry_jumps'] == 1 and hc['input_untrusted'] == 0 and hc['input_suspect'] == '',
+          f'the person-like scenario: paste, copy, one teleport, one re-entry, NOT suspect ({hc})')
+    check(ac['input_untrusted'] == 3 and ac['input_value_no_event'] == 2 and ac['input_value_no_pointer'] == 4
+          and ac['input_suspect'] == 'suspect',
+          f'the agent-like scenario: untrusted clicks / submit, script-set values, no hand near: suspect ({ac})')
+    relayed = [[0, 'L', {}], [500, 'k', 'q1', 1], [500, 'CC', {'tr': False}],
+               [900, 'SB', {'tr': 1, 'via': 'click'}]]
+    lone = [[0, 'L', {}], [500, 'CC', {'tr': False}], [900, 'SB', {'tr': 0, 'via': 'click'}]]
+    check(inputtrace.input_columns({'a': {'ev': relayed}})['input_untrusted'] == 0
+          and inputtrace.input_columns({'a': {'ev': lone}})['input_untrusted'] == 2,
+          'an untrusted click right after a trusted key (the template\'s Enter / arrow shortcut) is not '
+          'counted; a lone one and an untrusted submit are')
+    keys = [[0, 'L', {}]] + [[1000 + 5 * i, 'k', 'q1', 1] for i in range(12)]
+    one = inputtrace.input_columns({'a': {'ev': keys}})
+    two = inputtrace.input_columns({'a': {'ev': keys}, 'b': {'ev': lone}})
+    split = inputtrace.input_columns({'a': {'ev': keys}, 'b': {'ev': [[0, 'L', {}], [5, 'v', 'x', 0, None, None],
+                                                                  [6, 'N', {'hn': {'v': 1}}]]}})
+    check(one['input_fast_keys'] == 11 and one['input_suspect'] == '' and two['input_suspect'] == ''
+          and split['input_suspect'] == '',
+          'one sign alone (11 fast keys) is not suspect, nor are two signs on DIFFERENT loads')
+    both = inputtrace.input_columns({'a': {'ev': keys + lone[1:]}})
+    check(both['input_suspect'] == 'suspect', 'two signs on ONE load are')
+    check(inputtrace.input_columns({'a': {'dropped': True, 'ev': events(agent['inputtrace'])}})['input_suspect'] == '',
+          'a load dropped by the caps counts nothing')
 
 
 def main():
     client = ot.client()
-    for fn in (test_config, test_prolific, test_compat_and_nojs, test_every_page,
-               test_form_beacon_stale, test_caps, test_legacy):
+    for fn in (test_config, test_prolific, test_prolific_profile, test_compat_and_nojs, test_every_page,
+               test_form_beacon_stale, test_caps, test_legacy, test_columns):
         try:
             fn(client)
         except Exception as e:  # noqa: BLE001

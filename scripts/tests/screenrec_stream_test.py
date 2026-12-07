@@ -39,8 +39,10 @@ ot = base.ot
 # behaviour capture (telemetry_behaviour_capture): the input tracer that
 # records it reads its window half from this stream, so the recorder runs on
 # the welcome and the quiz page under it alone (screenrec.runs_on).
+# (the input tracer runs the recorder too, screenrec.runs_on: off as well;
+# input_tracer is on in the Prolific profile since 2026-12-07)
 OFF = dict(screen_recorder=False, tab_monitor=False, telemetry_focus_trace=False,
-           ai_agent_marker='off', telemetry_behaviour_capture=False)
+           ai_agent_marker='off', telemetry_behaviour_capture=False, input_tracer=False)
 
 
 def batch(jv, seq, ev, **over):

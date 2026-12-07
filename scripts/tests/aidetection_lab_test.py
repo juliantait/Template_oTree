@@ -99,9 +99,11 @@ def test_config():
     check('lab' not in settings._tester_switch_configs(sw),
           'the tab_record_only tester switch is not tripped by the lab (no waiver needed)')
     pro = cfg_named('prolific')
-    # every detection key at its default, but the screen recorder, which both
-    # profiles switch on (2026-12-07)
-    defaults = {k: v for k, v in dcfg.flat_defaults().items() if k != 'screen_recorder'}
+    # every detection key at its default, but the screen recorder and the
+    # input tracer, which both profiles switch on (2026-12-07)
+    check(pro.get('input_tracer') is True and pro.get('screen_recorder') is True,
+          'prolific: the screen recorder and the input tracer on (every page, record-only)')
+    defaults = {k: v for k, v in dcfg.flat_defaults().items() if k not in ('screen_recorder', 'input_tracer')}
     pro_det = {k: pro.get(k, settings.SESSION_CONFIG_DEFAULTS.get(k)) for k in defaults}
     check(pro_det == defaults,
           f'prolific: every detection key still at its default ({[k for k in defaults if pro_det[k] != defaults[k]]})')
@@ -109,7 +111,7 @@ def test_config():
           'both profiles switch the screen recorder on')
     check(pro.get('tab_monitor') is True and pro.get('telemetry_focus_trace') is True,
           'prolific: tab monitor and focus trace on, as before')
-    check(set(dcfg.LAB_RECORD) <= set(defaults), 'LAB_RECORD names only detection keys')
+    check(set(dcfg.LAB_RECORD) <= set(dcfg.flat_defaults()), 'LAB_RECORD names only detection keys')
 
 
 def test_pure():

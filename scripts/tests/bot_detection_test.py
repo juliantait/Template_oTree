@@ -27,7 +27,9 @@ step):
 
 Run:  python scripts/tests/bot_detection_test.py
 """
+import json
 import os
+import re
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -94,11 +96,31 @@ def set_stored_config(session, **kw):
         s.close()
 
 
+_JSVARS_RE = re.compile(r'var js_vars = (\{.*?\});</script>', re.S)
+
+
+def tracer_final(html, keys):
+    """What inputtrace.js posts at the submit: the input tracer's stream of
+    this page load in the hidden input `inputtrace_final` (the telemetry blob
+    is DERIVED from it on the server; a blob posted under the old
+    telemetry_welcome / telemetry_quiz names is no longer read, 2026-12-07)."""
+    m = _JSVARS_RE.search(html or '')
+    it = (json.loads(m.group(1)) if m else {}).get('INPUTTRACE') or {}
+    if not it:
+        return {}
+    ev = ([[0, 'L', {'t0': 1}]] + [[t, 'k', '', 1] for t in keys]
+          + [[keys[-1] + 40, 'N', {'kd': len(keys)}], [keys[-1] + 50, 'X', 'submit']])
+    return {'inputtrace_final': json.dumps({'load': it.get('load'), 'pi': it.get('pi'),
+                                            'pg': it.get('pg'), 'b': [[1, ev]]})}
+
+
 def payload_for(page, code, *, decoy=False, dotbi='correct',
-                tick_completed=True, welcome_blob='', quiz_blob=''):
+                tick_completed=True, welcome_keys=None, quiz_keys=None, html=''):
     if page == 'welcome':
         p = {'consent': 'True', 'is_mobile': '', 'device_info_json': '',
-             'participant_id_url': '', 'telemetry_welcome': welcome_blob}
+             'participant_id_url': ''}
+        if welcome_keys:
+            p.update(tracer_final(html, welcome_keys))
         if decoy:
             p['honeypot_welcome'] = 'on'      # an agent that ticks every control
         return p
@@ -109,7 +131,7 @@ def payload_for(page, code, *, decoy=False, dotbi='correct',
             return {'bot_dotbi_answer': '', 'bot_dotbi_js': '', 'bot_dotbi_ms': ''}
         return bot_walker.dotbi_payload(code, correct=(dotbi == 'correct'))
     if page == 'quiz':
-        return dict(QUIZ_CORRECT, telemetry_quiz=quiz_blob)
+        return dict(QUIZ_CORRECT, **(tracer_final(html, quiz_keys) if quiz_keys else {}))
     if page == 'Demographics':
         return {'age': '30', 'gender': 'Female', 'bank': 'NL91ABNA0417164300',
                 'bank_confirmation': 'NL91ABNA0417164300', 'bic': ''}
@@ -134,7 +156,7 @@ def drive(client, code, **opts):
         if page in TERMINAL:
             break
         resp = client.post(path_of(resp),
-                           data=payload_for(page, code, **opts),
+                           data=payload_for(page, code, html=resp.text, **opts),
                            allow_redirects=True)
     return visited, htmls
 
@@ -226,10 +248,10 @@ def main():
     section('4. LAB INVISIBILITY + bucket-B still recorded in the lab')
     labs = ot.create_session('lab', num_participants=4)
     lcodes = ot.participant_codes(labs)
-    # A clean lab walk, posting a telemetry blob on welcome & quiz, ticking the box.
-    visited, htmls = drive(client, lcodes[0],
-                           welcome_blob='{"keydown_count":3,"key_times":[0,200,400]}',
-                           quiz_blob='{"keydown_count":4,"key_times":[0,210,420,650]}')
+    # A clean lab walk, posting the input tracer's stream on welcome & quiz (as
+    # inputtrace.js's form channel does), ticking the box.
+    visited, htmls = drive(client, lcodes[0], welcome_keys=[100, 300, 500],
+                           quiz_keys=[100, 310, 520, 750])
     v = ot.participant_vars(lcodes[0])
     check('DotBiGate' not in visited,
           "the lab renders NO DOT-BI page (bucket A inert)")
@@ -251,8 +273,12 @@ def main():
           f"(un-pushed) (got {v.get('honeypot_results_failed')!r})")
     check('id="results_completed"' in htmls.get('Results', ''),
           "the 'Completed' checkbox is rendered on the lab Results page (bucket B present)")
-    check(v.get('telemetry_welcome') and v.get('telemetry_quiz'),
-          "bucket B: telemetry_welcome AND telemetry_quiz fill in the LAB")
+    tw = json.loads(v.get('telemetry_welcome') or '{}')
+    tq = json.loads(v.get('telemetry_quiz') or '{}')
+    check(tw.get('keydown_count') == 3 and tw.get('key_times') == [100, 300, 500]
+          and tq.get('keydown_count') == 4 and tq.get('key_times') == [100, 310, 520, 750],
+          "bucket B: telemetry_welcome AND telemetry_quiz fill in the LAB (derived from the stream "
+          f"that rode each POST: {tw.get('key_times')}, {tq.get('key_times')})")
     check(v.get('exit_code') == EXIT_CODES['finished'],
           "and it NEVER ejects — record-only, a completer still finishes")
     # The COMPLIANT push (ticked -> 0) rides the websocket, which a form walker

@@ -49,9 +49,9 @@ TRANSPORT (three channels, one batch format; dedup on (load, seq))
           socket (core/livechannel.py dispatches it here); replies
           {'type':'screenrec', 'ack': seq, 'acts': [...]}. Monitored pages
           always; the `before` pages only while their socket is on
-          (hooks.before_live_on: page watch / trace / pre-agreement marker
-          watch), so a Prolific `before` page keeps no socket and Enter in
-          its ID field keeps submitting.
+          (hooks.before_live_on: the page_watch / page_trace keys, i.e. the
+          lab, or the pre-agreement marker watch), so a Prolific `before`
+          page keeps no socket and Enter in its ID field keeps submitting.
   form    every unacknowledged batch rides the page's POST in the hidden
           input `screenrec_final` ({load, pi, pg, b: [[seq, ev], ...]}),
           stored by hooks.page_post BEFORE oTree handles the form (oTree drops
@@ -335,7 +335,9 @@ def append_server_events(participant, load, events):
 
 def _after(player, participant, rec, new, rx, stale):
     """Everything that reads the stream once new events are stored: the
-    triggers (only with a current player) and the reader columns."""
+    triggers (only with a current player) and the reader columns. (Iteration
+    4 also refreshed the stored page_watch here; since 4b it is built at
+    export, inputtrace.add_export_fields.)"""
     acts = []
     try:
         from aidetection import triggers
@@ -344,11 +346,6 @@ def _after(player, participant, rec, new, rx, stale):
         acts = []
     try:
         refresh_reader_columns(participant)
-    except Exception:
-        pass
-    try:
-        from aidetection import inputtrace
-        inputtrace.on_screen_update(participant, rec)
     except Exception:
         pass
     return acts

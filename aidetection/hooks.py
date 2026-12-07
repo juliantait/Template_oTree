@@ -4,8 +4,8 @@ templates call.
 Every place where aidetection plugs into the template calls ONE function here,
 so the template files carry one line each and every decision stays in this
 folder. Importing this module registers the live message types
-('screenrec', 'inputtrace'; one release for old cached pages: 'agent_marker',
-'pagewatch', 'pagetrace') on core/livechannel.py;
+('screenrec', 'inputtrace'; one release for old cached pages: 'agent_marker')
+on core/livechannel.py;
 core/common.py imports it, so every worker process has them.
 
 All OFF by default (the attestation buttons excepted, default 'hidden': see
@@ -80,9 +80,8 @@ def removed(participant):
 
 
 def install_routes():
-    """The screen recorder's and the input tracer's beacon routes (the
-    tracer's install also keeps the two old page watch / page trace routes,
-    one release). Never raises."""
+    """The screen recorder's and the input tracer's beacon routes. Never
+    raises."""
     out = screenrec.install_beacon_route_or_note()
     inputtrace.install_beacon_route_or_note()
     return out
@@ -92,7 +91,7 @@ def install_routes():
 
 def before_live(player, data):
     """THE live_method of every `before` page: the shared live channel only
-    (screenrec, inputtrace, and the old types; each handler checks its own switch).
+    (screenrec, inputtrace, agent_marker; each handler checks its own switch).
     The browser has a socket to it only while before_live_on (page_context);
     off, the page renders no live.js, as before."""
     try:
@@ -104,10 +103,11 @@ def before_live(player, data):
 
 
 def before_live_on(page):
-    """Does this `before` page open its live socket? Only while a recorder
-    that reports over it is on: the input tracer on every page (input_tracer,
-    or the old page_watch / page_trace keys), or the pre-agreement marker
-    watch. Never on the screen-out page (an ending)."""
+    """Does this `before` page open its live socket? Only under the old
+    page_watch / page_trace keys (the lab: inputtrace.before_socket) or the
+    pre-agreement marker watch. The input tracer alone (`input_tracer`, the
+    Prolific profile) runs here WITHOUT a socket: form + beacon carry it, so
+    Enter keeps submitting. Never on the screen-out page (an ending)."""
     try:
         config = page.session.config
         from core import common
@@ -185,18 +185,14 @@ def page_context(page, context):
 
 def page_post(page):
     """post() hook: store the screen recorder's and the input tracer's unsent
-    batches that rode this POST (and, one release, what an old cached page
-    posts), BEFORE oTree handles the form. Never raises."""
+    batches that rode this POST, BEFORE oTree handles the form. Never
+    raises."""
     try:
         screenrec.store_post(page)
     except Exception:
         pass
     try:
         inputtrace.store_post(page)
-    except Exception:
-        pass
-    try:
-        inputtrace.legacy_store_post(page)
     except Exception:
         pass
 

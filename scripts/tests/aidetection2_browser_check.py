@@ -37,7 +37,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 
 from main_contract import task_page_submits  # noqa: E402
 from quiz_answers import CORRECT  # noqa: E402
-from screen_lock_test import (Server, _failures, api_session, check, participant_codes,  # noqa: E402
+from screen_lock_test import (exported_participant, Server, _failures, api_session, check, participant_codes,  # noqa: E402
                               participant_vars, section)
 
 DESKTOP_UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -182,10 +182,13 @@ def test_journey(browser, server):
           and names[-1] == 'Results', f'the journey walked from welcome to Results ({names})')
     v = pvars(server, sess, code, ['page_trace', 'page_watch', 'exit_code'])
     keys = [f'{a}/{n}#{i}' for a, n, i in met]
-    pt, pw = v.get('page_trace') or {}, v.get('page_watch') or {}
-    check(all(k in pt for k in keys), f'2 page_trace has an entry for every page met '
+    check(not v.get('page_trace') and not v.get('page_watch'),
+          '2 participant.vars never holds page_trace / page_watch (built at export since 2026-12-07)')
+    ex = exported_participant(server, sess, code, ['page_trace', 'page_watch'])
+    pt, pw = ex.get('page_trace') or {}, ex.get('page_watch') or {}
+    check(all(k in pt for k in keys), f'2 the export\'s page_trace has an entry for every page met '
           f'(missing {[k for k in keys if k not in pt]})')
-    check(all(k in pw for k in keys), f'2 page_watch has an entry for every page met '
+    check(all(k in pw for k in keys), f'2 the export\'s page_watch has an entry for every page met '
           f'(missing {[k for k in keys if k not in pw]})')
     submitted = keys[:-1]
     check(all((pt.get(k) or {}).get('rx') == 'form' for k in submitted),

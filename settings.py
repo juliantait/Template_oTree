@@ -311,6 +311,12 @@ RECRUITMENT_PROFILES = {
         # THE SCREEN RECORDER (aidetection/screenrec.py, 2026-12-07): every
         # section on; the tab trigger is armed by "I agree" on TabMonitorAgree.
         screen_recorder=True,
+        # THE INPUT TRACER (aidetection/inputtrace.py; Julian 2026-12-07:
+        # "input is tracked from start to finish"): every page, welcome to
+        # the end, record-only, invisible. No live socket on the `before`
+        # pages for it (POST + beacon carry the stream), so Enter keeps
+        # submitting there. The lab gets it through LAB_RECORD.
+        input_tracer=True,
         # THE ACTIVE BOT-DETECTION EJECTORS (bucket A): the welcome decoy honeypot
         # and the DOT-BI visual gate. On for online runs, where a self-serve
         # participant may be a bot with no experimenter to notice. This is the
@@ -919,7 +925,9 @@ SESSION_CONFIG_DEFAULTS = dict(
     # participant.telemetry_quiz. Since AI detection iteration 4 (2026-12-07)
     # RECORDED BY THE INPUT TRACER (_static/aidetection/inputtrace.js; this key
     # is its compat alias for these two pages: aidetection/config.py,
-    # 'input_tracer') and the JSON blob DERIVED from its stream at the page's
+    # 'input_tracer'; ALONE, i.e. in a session frozen before input_tracer, it
+    # runs the tracer on these two pages only; both profiles now also set
+    # input_tracer, every page) and the JSON blob DERIVED from its stream at the page's
     # POST, key for key what the deleted telemetry_capture.js wrote
     # (aidetection/inputtrace.telemetry_blob). It NEVER ejects and NEVER derives anything live
     # — the AI-likelihood flags are computed EX-POST in
